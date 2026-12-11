@@ -233,6 +233,8 @@ def scope_complaints_query(db: Session, query: Select, user: User) -> Select:
 
 def assert_complaint_access(db: Session, complaint: Complaint, user: User) -> None:
     """Enforce server-side department/jurisdiction/ownership authorization boundary."""
+    if complaint.citizen_id == user.id:
+        return
     role = user.role
     if role in {
         UserRole.STATE_NODAL_OFFICER.value,
@@ -582,6 +584,14 @@ def assign_complaint(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot assign complaint to a citizen"
         )
+    if payload.target_role is not None and target_officer.role != payload.target_role.value:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Selected staff '{target_officer.full_name}' holds role {target_officer.role}, "
+                f"expected {payload.target_role.value}"
+            ),
+        )
 
     target_dept_id = (
         payload.department_id or target_officer.department_id or complaint.department_id
@@ -640,6 +650,7 @@ def assign_complaint(
         details={
             "from_officer_id": str(prev_officer) if prev_officer else None,
             "to_officer_id": str(target_officer.id),
+            "target_role": target_officer.role,
             "reason": payload.reason,
         },
         ip_address=ip_address,
@@ -1078,10 +1089,10 @@ def submit_citizen_feedback(
     db: Session, *, complaint: Complaint, payload: ComplaintFeedbackRequest, actor: User
 ) -> Complaint:
     assert_complaint_access(db, complaint, actor)
-    if actor.role != UserRole.CITIZEN.value or complaint.citizen_id != actor.id:
+    if complaint.citizen_id != actor.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the owning citizen can submit resolution feedback",
+            detail="Only the grievance submitter can submit resolution feedback",
         )
     if complaint.status not in {ComplaintStatus.RESOLVED.value, ComplaintStatus.CLOSED.value}:
         raise HTTPException(

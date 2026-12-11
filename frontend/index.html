@@ -151,14 +151,14 @@
               <input id="c-address" type="text" maxlength="500" placeholder="Street, Ward / Village Secretariat" />
             </label>
             <div id="guest-contact-fields" class="stack-form">
-              <label for="c-name">Your Full Name *
-                <input id="c-name" type="text" maxlength="150" placeholder="Citizen name" />
+              <label id="c-name-label" for="c-name">Your Full Name *
+                <input id="c-name" type="text" maxlength="150" placeholder="Citizen / Member name" />
               </label>
-              <label for="c-phone">Mobile Number (for OTP tracking) *
+              <label id="c-phone-label" for="c-phone">Mobile Number (for OTP tracking) *
                 <input id="c-phone" type="tel" pattern="^\+?[0-9]{10,15}$" placeholder="+919876543210" />
               </label>
-              <label for="c-email">Email (optional)
-                <input id="c-email" type="email" placeholder="citizen@example.com" />
+              <label id="c-email-label" for="c-email">Email (optional)
+                <input id="c-email" type="email" placeholder="member@example.com" />
               </label>
             </div>
             <label class="checkbox-row" for="c-anon">
@@ -172,7 +172,7 @@
 
         <article class="card">
           <h2 data-i18n="myGrievancesHeading">My Submitted Grievances &amp; Notifications</h2>
-          <p class="muted">Sign in to view your full grievance history, upload evidence, file appeals, and submit resolution feedback.</p>
+          <p class="muted">Citizens and government members can sign in to view grievances they submitted, download PDF receipts, reopen resolved issues, upload evidence, file appeals, or rate resolution.</p>
           <div id="citizen-complaints-list" class="list-stack"></div>
 
           <div id="citizen-detail-panel" class="detail-drawer hidden top-gap" role="region" aria-label="Selected Grievance Details">
@@ -453,13 +453,24 @@
             </form>
 
             <form id="ops-assign-form" class="stack-form top-gap hidden">
-              <label for="ops-assign-officer">Assign / Reassign Officer
+              <label for="ops-assign-role">1. Select Staff Role
+                <select id="ops-assign-role">
+                  <option value="">All Staff Roles</option>
+                  <option value="SECRETARIAT_OFFICER">Secretariat Officer (Ward / Village)</option>
+                  <option value="DEPARTMENT_OFFICER">Department Officer (Mandal / ULB)</option>
+                  <option value="DEPARTMENT_HEAD">Department Head (District)</option>
+                  <option value="DISTRICT_COLLECTOR">District Collector</option>
+                  <option value="STATE_NODAL_OFFICER">State Nodal Officer</option>
+                  <option value="SUPER_ADMIN">Super Admin</option>
+                </select>
+              </label>
+              <label for="ops-assign-officer">2. Select Staff Member
                 <select id="ops-assign-officer" required></select>
               </label>
               <label for="ops-assign-reason">Assignment Reason
-                <input id="ops-assign-reason" type="text" minlength="3" required placeholder="Workload / jurisdiction routing" />
+                <input id="ops-assign-reason" type="text" minlength="3" required placeholder="Workload / role-based routing" />
               </label>
-              <button type="submit" class="btn btn-secondary btn-sm">Assign Officer</button>
+              <button type="submit" class="btn btn-secondary btn-sm">Assign Selected Staff</button>
             </form>
 
             <form id="ops-transfer-form" class="stack-form top-gap hidden">

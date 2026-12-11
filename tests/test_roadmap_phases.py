@@ -291,3 +291,138 @@ def test_phases_2_3_4_5_dashboard_pdf_reopen_ai_classification_and_district_anal
     assert "downloadProtectedPdf" in js
     assert "btnDownloadPdf" in js
     assert "btnReopen" in js
+    assert "renderAssignableStaffByRole" in js
+    assert "my_submissions=true" in js
+
+
+def test_any_member_raises_complaint_and_govt_selects_staff_by_role(
+    client: TestClient, db_session: Session
+) -> None:
+    sec_off = create_user(
+        db_session,
+        email="sec.vmc@ap.gov.in",
+        role=UserRole.SECRETARIAT_OFFICER,
+        jurisdiction_code="AP-NTR-VMC",
+        phone="+919866111111",
+    )
+    create_user(
+        db_session,
+        email="rws.gnt.off@ap.gov.in",
+        role=UserRole.DEPARTMENT_OFFICER,
+        department_code="RWS",
+        jurisdiction_code="AP-GNT",
+        phone="+919866222222",
+    )
+    collector = create_user(
+        db_session,
+        email="col.ntr.staff@ap.gov.in",
+        role=UserRole.DISTRICT_COLLECTOR,
+        jurisdiction_code="AP-NTR",
+        phone="+919866333333",
+    )
+    dept_off_ntr = create_user(
+        db_session,
+        email="maud.ntr@ap.gov.in",
+        role=UserRole.DEPARTMENT_OFFICER,
+        department_code="MAUD",
+        jurisdiction_code="AP-NTR-VMC",
+        phone="+919866444444",
+    )
+    create_user(
+        db_session,
+        email="member.citizen@ap.gov.in",
+        role=UserRole.CITIZEN,
+        phone="+919866555555",
+    )
+
+    h_sec = auth_headers(client, "sec.vmc@ap.gov.in")
+    h_rws_off = auth_headers(client, "rws.gnt.off@ap.gov.in")
+    h_col = auth_headers(client, "col.ntr.staff@ap.gov.in")
+    san_cat = get_category(db_session, "SANITATION")
+
+    # 1. Any member (e.g., an RWS Dept Officer in Guntur) can raise a personal complaint in NTR
+    member_sub = client.post(
+        "/api/v1/complaints",
+        headers=h_rws_off,
+        json={
+            "title": "Garbage overflow outside Vijayawada colony",
+            "description": "Municipal waste bin overflowing for 3 days in NTR district.",
+            "category_id": str(san_cat.id),
+            "latitude": 16.52,
+            "longitude": 80.62,
+        },
+    )
+    assert member_sub.status_code == 201
+    cid = member_sub.json()["complaint"]["id"]
+
+    # Member can list & view their own submission via my_submissions=true even across dept/district
+    my_list = client.get("/api/v1/complaints?my_submissions=true", headers=h_rws_off)
+    assert my_list.status_code == 200
+    assert any(c["id"] == cid for c in my_list.json())
+    assert client.get(f"/api/v1/complaints/{cid}", headers=h_rws_off).status_code == 200
+
+    # 2. Govt selects assignable staff filtered by role (Collector & Secretariat Officer can fetch)
+    by_role_dept = client.get(
+        "/api/v1/users/assignable?role=DEPARTMENT_OFFICER", headers=h_col
+    )
+    assert by_role_dept.status_code == 200
+    dept_ids = {u["id"] for u in by_role_dept.json()}
+    assert str(dept_off_ntr.id) in dept_ids
+    assert str(sec_off.id) not in dept_ids
+    assert all(u["role"] == "DEPARTMENT_OFFICER" for u in by_role_dept.json())
+
+    by_role_sec = client.get(
+        "/api/v1/users/assignable?role=SECRETARIAT_OFFICER", headers=h_sec
+    )
+    assert by_role_sec.status_code == 200
+    assert any(u["id"] == str(sec_off.id) for u in by_role_sec.json())
+    assert all(u["role"] == "SECRETARIAT_OFFICER" for u in by_role_sec.json())
+
+    # 3. Assign staff with target_role check (mismatch -> 400, matching role -> 200)
+    mismatch = client.post(
+        f"/api/v1/complaints/{cid}/assign",
+        headers=h_col,
+        json={
+            "officer_id": str(dept_off_ntr.id),
+            "target_role": "SECRETARIAT_OFFICER",
+            "reason": "Role mismatch validation test",
+        },
+    )
+    assert mismatch.status_code == 400
+
+    matched = client.post(
+        f"/api/v1/complaints/{cid}/assign",
+        headers=h_col,
+        json={
+            "officer_id": str(dept_off_ntr.id),
+            "target_role": "DEPARTMENT_OFFICER",
+            "reason": "Assigned MAUD Municipal officer based on role",
+        },
+    )
+    assert matched.status_code == 200
+    assert matched.json()["assigned_officer_id"] == str(dept_off_ntr.id)
+
+    # Submitter (non-citizen member) resolves -> can submit feedback cleanly
+    assert (
+        client.patch(
+            f"/api/v1/complaints/{cid}/status",
+            headers=h_col,
+            json={"status": "RESOLVED", "resolution_summary": "Waste cleared"},
+        ).status_code
+        == 200
+    )
+    fb_res = client.post(
+        f"/api/v1/complaints/{cid}/feedback",
+        headers=h_rws_off,
+        json={"rating": 5, "feedback": "Prompt cleanup after role assignment"},
+    )
+    assert fb_res.status_code == 200
+    assert fb_res.json()["citizen_rating"] == 5
+
+    # Unused reference check (collector was used via h_col)
+    assert collector.id is not None
+
+    # UI verification for role-based staff selector
+    html = client.get("/").text
+    assert "ops-assign-role" in html
+    assert "ops-assign-officer" in html

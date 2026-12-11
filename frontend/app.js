@@ -99,6 +99,7 @@ const state = {
   pickedMapCoords: null,
   currentLang: "en",
   otpIntervalId: null,
+  assignableStaff: [],
 };
 
 function t(key, fallback) {
@@ -310,7 +311,11 @@ function updateRoleUI() {
   $("ops-assign-form").classList.toggle("hidden", !canAssignOrAppeal);
   $("ops-transfer-form").classList.toggle("hidden", !canTransferDept);
   $("ops-appeals-card").classList.toggle("hidden", !canReviewAppeals);
-  guestBox.classList.toggle("hidden", Boolean(user));
+  const needsPhone = !user || !user.phone;
+  guestBox.classList.toggle("hidden", Boolean(user) && !needsPhone);
+  if ($("c-name-label")) $("c-name-label").classList.toggle("hidden", Boolean(user));
+  if ($("c-email-label")) $("c-email-label").classList.toggle("hidden", Boolean(user));
+  if ($("c-phone-label")) $("c-phone-label").classList.toggle("hidden", !needsPhone);
   mfaPanel.classList.toggle("hidden", !user);
 
   if (user) {
@@ -934,16 +939,11 @@ async function openCitizenComplaintDetail(complaintId) {
     renderEvidenceList($("cit-evidence-list"), evidence);
     renderCommentsList($("cit-comments-list"), comments);
 
-    const canRate =
-      state.user &&
-      state.user.role === "CITIZEN" &&
-      ["RESOLVED", "CLOSED"].includes(detail.status);
+    const canRate = Boolean(state.user) && ["RESOLVED", "CLOSED"].includes(detail.status);
     $("cit-feedback-form").classList.toggle("hidden", !canRate);
 
     const canAppeal =
-      state.user &&
-      state.user.role === "CITIZEN" &&
-      ["RESOLVED", "CLOSED", "REJECTED"].includes(detail.status);
+      Boolean(state.user) && ["RESOLVED", "CLOSED", "REJECTED"].includes(detail.status);
     $("cit-appeal-form").classList.toggle("hidden", !canAppeal);
     $("cit-reopen-form").classList.toggle("hidden", !canAppeal);
   } catch (err) {
@@ -954,7 +954,7 @@ async function openCitizenComplaintDetail(complaintId) {
 async function loadCitizenComplaints() {
   if (!state.user) return;
   try {
-    const items = await apiFetch("/complaints");
+    const items = await apiFetch("/complaints?my_submissions=true");
     const container = $("citizen-complaints-list");
     clearElement(container);
     if (!items.length) {
@@ -1350,22 +1350,55 @@ async function openOpsComplaintDetail(complaintId) {
   }
 }
 
-async function loadAssignableOfficers() {
-  const select = $("ops-assign-officer");
-  clearElement(select);
-  try {
-    const users = await apiFetch("/users");
-    const officers = users.filter((u) => u.is_active && u.role !== "CITIZEN");
-    officers.forEach((o) => {
-      const opt = makeEl("option", "", `${o.full_name} (${o.role})`);
-      opt.value = o.id;
-      select.appendChild(opt);
+function renderAssignableStaffByRole() {
+  const roleSel = $("ops-assign-role");
+  const staffSel = $("ops-assign-officer");
+  if (!staffSel) return;
+  const staff = state.assignableStaff || [];
+
+  const roleLabels = {
+    "": "All Staff Roles",
+    SECRETARIAT_OFFICER: "Secretariat Officer (Ward / Village)",
+    DEPARTMENT_OFFICER: "Department Officer (Mandal / ULB)",
+    DEPARTMENT_HEAD: "Department Head (District)",
+    DISTRICT_COLLECTOR: "District Collector",
+    STATE_NODAL_OFFICER: "State Nodal Officer",
+    SUPER_ADMIN: "Super Admin",
+  };
+  if (roleSel) {
+    Array.from(roleSel.options).forEach((opt) => {
+      const cnt = opt.value
+        ? staff.filter((u) => u.role === opt.value).length
+        : staff.length;
+      if (roleLabels[opt.value]) opt.textContent = `${roleLabels[opt.value]} (${cnt})`;
     });
-  } catch {
-    const opt = makeEl("option", "", state.user ? `${state.user.full_name} (Self)` : "Self");
-    if (state.user) opt.value = state.user.id;
-    select.appendChild(opt);
   }
+
+  const chosenRole = roleSel ? roleSel.value : "";
+  const filtered = chosenRole ? staff.filter((u) => u.role === chosenRole) : staff;
+  clearElement(staffSel);
+  if (!filtered.length) {
+    const noneOpt = makeEl("option", "", "-- No active staff found for selected role --");
+    noneOpt.value = "";
+    staffSel.appendChild(noneOpt);
+    return;
+  }
+  filtered.forEach((o) => {
+    const desig = o.designation ? ` — ${o.designation}` : "";
+    const opt = makeEl("option", "", `${o.full_name}${desig} [${o.role}]`);
+    opt.value = o.id;
+    staffSel.appendChild(opt);
+  });
+}
+
+async function loadAssignableOfficers() {
+  try {
+    const staff = await apiFetch("/users/assignable");
+    state.assignableStaff = staff;
+  } catch {
+    state.assignableStaff = state.user ? [state.user] : [];
+  }
+  renderAssignableStaffByRole();
 }
 
 async function loadOpsQueue() {
@@ -1992,6 +2025,8 @@ function wireEvents() {
       payload.citizen_name = $("c-name").value;
       payload.citizen_phone = $("c-phone").value;
       payload.citizen_email = $("c-email").value || null;
+    } else if (!state.user.phone && $("c-phone").value.trim()) {
+      payload.citizen_phone = $("c-phone").value.trim();
     }
     try {
       const res = await apiFetch("/complaints", {
@@ -2441,14 +2476,23 @@ function wireEvents() {
     }
   });
 
+  if ($("ops-assign-role")) {
+    $("ops-assign-role").addEventListener("change", renderAssignableStaffByRole);
+  }
+
   $("ops-assign-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!state.selectedComplaintId) return;
+    if (!$("ops-assign-officer").value) {
+      showBanner("Select an active staff member for the chosen role.", true);
+      return;
+    }
     try {
       await apiFetch(`/complaints/${state.selectedComplaintId}/assign`, {
         method: "POST",
         body: JSON.stringify({
           officer_id: $("ops-assign-officer").value,
+          target_role: $("ops-assign-role")?.value || null,
           reason: $("ops-assign-reason").value,
         }),
       });

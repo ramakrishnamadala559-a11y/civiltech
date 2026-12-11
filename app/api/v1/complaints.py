@@ -135,6 +135,7 @@ def list_complaints(
     department_id: uuid.UUID | None = None,
     jurisdiction_id: uuid.UUID | None = None,
     assigned_to_me: bool = False,
+    my_submissions: bool = False,
     overdue_only: bool = False,
     search: str | None = Query(default=None, alias="q", max_length=120),
     limit: int = Query(default=50, ge=1, le=200),
@@ -142,9 +143,16 @@ def list_complaints(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ComplaintSummaryOut]:
-    q = complaint_service.scope_complaints_query(
-        db, select(Complaint).order_by(Complaint.created_at.desc()), current_user
-    )
+    if my_submissions:
+        q = (
+            select(Complaint)
+            .where(Complaint.citizen_id == current_user.id)
+            .order_by(Complaint.created_at.desc())
+        )
+    else:
+        q = complaint_service.scope_complaints_query(
+            db, select(Complaint).order_by(Complaint.created_at.desc()), current_user
+        )
     if status_filter:
         q = q.where(Complaint.status == status_filter)
     if priority:

@@ -47,6 +47,52 @@ def list_users(
     return [UserOut.model_validate(u) for u in users]
 
 
+@router.get("/assignable", response_model=list[UserOut])
+def list_assignable_staff(
+    role: UserRole | None = None,
+    department_id: uuid.UUID | None = None,
+    jurisdiction_id: uuid.UUID | None = None,
+    current_user: User = Depends(require_permission(Permission.COMPLAINT_ASSIGN)),
+    db: Session = Depends(get_db),
+) -> list[UserOut]:
+    """List active government staff eligible for role-based grievance assignment."""
+    q = (
+        select(User)
+        .where(
+            User.is_active.is_(True),
+            User.role.notin_([UserRole.CITIZEN.value, UserRole.AUDITOR.value]),
+        )
+        .order_by(User.role.asc(), User.full_name.asc())
+    )
+    if role is not None:
+        if role in {UserRole.CITIZEN, UserRole.AUDITOR}:
+            return []
+        q = q.where(User.role == role.value)
+    if department_id is not None:
+        q = q.where(User.department_id == department_id)
+    if jurisdiction_id is not None:
+        sub_jurs = get_descendant_jurisdiction_ids(db, jurisdiction_id)
+        if not sub_jurs:
+            return []
+        q = q.where(User.jurisdiction_id.in_(sub_jurs))
+
+    if current_user.role == UserRole.DEPARTMENT_HEAD.value:
+        if not current_user.department_id:
+            return []
+        q = q.where(User.department_id == current_user.department_id)
+    elif current_user.role in {
+        UserRole.DISTRICT_COLLECTOR.value,
+        UserRole.SECRETARIAT_OFFICER.value,
+    }:
+        if not current_user.jurisdiction_id:
+            return []
+        allowed_jurs = get_descendant_jurisdiction_ids(db, current_user.jurisdiction_id)
+        q = q.where(User.jurisdiction_id.in_(allowed_jurs))
+
+    staff = db.execute(q).scalars().all()
+    return [UserOut.model_validate(u) for u in staff]
+
+
 @router.post("/officials", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 def create_official(
     request: Request,

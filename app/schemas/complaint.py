@@ -7,6 +7,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from app.core.rbac import UserRole
 from app.db.models.complaint import AppealStatus, ComplaintPriority, ComplaintStatus
 
 
@@ -34,6 +35,7 @@ class ComplaintCreateRequest(BaseModel):
 class ComplaintAssignRequest(BaseModel):
     officer_id: uuid.UUID
     department_id: uuid.UUID | None = None
+    target_role: UserRole | None = None
     reason: str = Field(..., min_length=3, max_length=255)
 
 
