@@ -1,0 +1,23 @@
+# Exclude local dev artifacts, tests, containers, and large DB/archive files from Vercel bundles
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.db
+*.sqlite
+*.sqlite3
+*.zip
+storage/
+uploads/
+quarantine/
+logs/
+tests/
+docs/
+deploy/
+.github/
+.env
+.env.*
+!.env.example

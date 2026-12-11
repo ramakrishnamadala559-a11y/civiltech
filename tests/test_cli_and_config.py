@@ -172,3 +172,29 @@ def test_cli_create_super_admin_import_gis_and_sla_worker(
     out = capsys.readouterr().out
     assert "checked" in out
     assert "evidence_purged" in out
+
+
+def test_vercel_temp_paths_and_pyproject_packaging(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tomllib
+
+    data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+    deps = data["project"]["dependencies"]
+    assert any(d.startswith("fastapi") for d in deps)
+    assert data["tool"]["setuptools"]["packages"]["find"]["include"] == ["app*"]
+    assert data["tool"]["vercel"]["entrypoint"] == "app.main:app"
+
+    monkeypatch.setenv("VERCEL", "1")
+    s_preview = Settings(app_env="development")
+    assert s_preview.database_url.startswith("sqlite:///")
+    assert "civicpulse_vercel.db" in s_preview.database_url
+    assert "civicpulse_evidence" in s_preview.local_storage_dir
+
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="production",
+            debug=False,
+            database_url="sqlite:///./prod.db",
+            jwt_secret_key="x" * 40,
+            hmac_secret_key="y" * 40,
+            field_encryption_key="z" * 44,
+        )

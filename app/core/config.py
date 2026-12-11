@@ -1,6 +1,9 @@
 """Application configuration with strict validation via Pydantic v2."""
 
+import os
+import tempfile
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
@@ -144,6 +147,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_guards(self) -> "Settings":
+        if os.getenv("VERCEL") and self.app_env != "production":
+            tmp_root = Path(tempfile.gettempdir())
+            if self.database_url == "sqlite:///./civicpulse_dev.db":
+                self.database_url = f"sqlite:///{(tmp_root / 'civicpulse_vercel.db').as_posix()}"
+            if self.local_storage_dir == "./storage/evidence":
+                self.local_storage_dir = str(tmp_root / "civicpulse_evidence")
+            if self.quarantine_storage_dir == "./storage/quarantine":
+                self.quarantine_storage_dir = str(tmp_root / "civicpulse_quarantine")
         if self.app_env == "production":
             if self.debug:
                 raise ValueError("DEBUG must be false in production")
