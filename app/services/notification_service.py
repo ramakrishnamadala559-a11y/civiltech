@@ -40,6 +40,10 @@ class PushAdapter(Protocol):
     def send_push(self, device_token_or_topic: str, title: str, body: str) -> DeliveryResult: ...
 
 
+class WhatsAppAdapter(Protocol):
+    def send_whatsapp(self, phone: str, message: str) -> DeliveryResult: ...
+
+
 class SandboxSMSAdapter:
     def send_sms(self, phone: str, message: str) -> DeliveryResult:
         logger.info("Sandbox SMS logged (not transmitted externally) to ***%s", phone[-4:])
@@ -290,6 +294,148 @@ def get_push_adapter(settings: Settings | None = None) -> PushAdapter:
     return SandboxPushAdapter()
 
 
+class SandboxWhatsAppAdapter:
+    def send_whatsapp(self, phone: str, message: str) -> DeliveryResult:
+        logger.info("Sandbox WhatsApp logged (not transmitted) to ***%s", phone[-4:])
+        return DeliveryResult(
+            status=NotificationStatus.SANDBOX_LOGGED,
+            provider_name="sandbox_whatsapp",
+            provider_message_id=f"sbx-wa-{uuid.uuid4().hex[:12]}",
+        )
+
+
+class MetaCloudWhatsAppAdapter:
+    def __init__(self, api_token: str, phone_number_id: str) -> None:
+        self.api_token = api_token
+        self.phone_number_id = phone_number_id
+
+    def send_whatsapp(self, phone: str, message: str) -> DeliveryResult:
+        if not (self.api_token and self.phone_number_id):
+            return DeliveryResult(
+                status=NotificationStatus.FAILED,
+                provider_name="meta_whatsapp",
+                error_message="WHATSAPP_API_TOKEN and WHATSAPP_PHONE_NUMBER_ID are required",
+            )
+        try:
+            resp = httpx.post(
+                f"https://graph.facebook.com/v20.0/{self.phone_number_id}/messages",
+                headers={
+                    "Authorization": f"Bearer {self.api_token}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "messaging_product": "whatsapp",
+                    "to": phone.lstrip("+"),
+                    "type": "text",
+                    "text": {"body": message},
+                },
+                timeout=10.0,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            msgs = data.get("messages") or [{}]
+            return DeliveryResult(
+                status=NotificationStatus.SENT,
+                provider_name="meta_whatsapp",
+                provider_message_id=msgs[0].get("id"),
+            )
+        except Exception as exc:
+            return DeliveryResult(
+                status=NotificationStatus.FAILED,
+                provider_name="meta_whatsapp",
+                error_message=str(exc),
+            )
+
+
+class TwilioWhatsAppAdapter:
+    def __init__(self, account_sid: str, auth_token: str, from_number: str) -> None:
+        self.account_sid = account_sid
+        self.auth_token = auth_token
+        self.from_number = from_number
+
+    def send_whatsapp(self, phone: str, message: str) -> DeliveryResult:
+        if not (self.account_sid and self.auth_token and self.from_number):
+            return DeliveryResult(
+                status=NotificationStatus.FAILED,
+                provider_name="twilio_whatsapp",
+                error_message="Twilio WhatsApp credentials not configured",
+            )
+        try:
+            from_wa = (
+                self.from_number
+                if self.from_number.startswith("whatsapp:")
+                else f"whatsapp:{self.from_number}"
+            )
+            to_wa = phone if phone.startswith("whatsapp:") else f"whatsapp:{phone}"
+            resp = httpx.post(
+                f"https://api.twilio.com/2010-04-01/Accounts/{self.account_sid}/Messages.json",
+                auth=(self.account_sid, self.auth_token),
+                data={"From": from_wa, "To": to_wa, "Body": message},
+                timeout=10.0,
+            )
+            resp.raise_for_status()
+            return DeliveryResult(
+                status=NotificationStatus.SENT,
+                provider_name="twilio_whatsapp",
+                provider_message_id=resp.json().get("sid"),
+            )
+        except Exception as exc:
+            return DeliveryResult(
+                status=NotificationStatus.FAILED,
+                provider_name="twilio_whatsapp",
+                error_message=str(exc),
+            )
+
+
+class WebhookWhatsAppAdapter:
+    def __init__(self, webhook_url: str, api_token: str) -> None:
+        self.webhook_url = webhook_url
+        self.api_token = api_token
+
+    def send_whatsapp(self, phone: str, message: str) -> DeliveryResult:
+        if not self.webhook_url:
+            return DeliveryResult(
+                status=NotificationStatus.FAILED,
+                provider_name="whatsapp_webhook",
+                error_message="WHATSAPP_WEBHOOK_URL is not configured",
+            )
+        try:
+            headers = {"Authorization": f"Bearer {self.api_token}"} if self.api_token else {}
+            resp = httpx.post(
+                self.webhook_url,
+                headers=headers,
+                json={"to": phone, "message": message, "channel": "WHATSAPP"},
+                timeout=10.0,
+            )
+            resp.raise_for_status()
+            return DeliveryResult(
+                status=NotificationStatus.SENT,
+                provider_name="whatsapp_webhook",
+                provider_message_id=resp.headers.get("X-Message-Id"),
+            )
+        except Exception as exc:
+            return DeliveryResult(
+                status=NotificationStatus.FAILED,
+                provider_name="whatsapp_webhook",
+                error_message=str(exc),
+            )
+
+
+def get_whatsapp_adapter(settings: Settings | None = None) -> WhatsAppAdapter:
+    cfg = settings or get_settings()
+    if cfg.whatsapp_provider == "meta_cloud":
+        return MetaCloudWhatsAppAdapter(cfg.whatsapp_api_token, cfg.whatsapp_phone_number_id)
+    if cfg.whatsapp_provider == "twilio_whatsapp":
+        return TwilioWhatsAppAdapter(
+            cfg.twilio_account_sid,
+            cfg.twilio_auth_token,
+            cfg.whatsapp_from_number or cfg.twilio_from_number,
+        )
+    if cfg.whatsapp_provider == "webhook":
+        return WebhookWhatsAppAdapter(cfg.whatsapp_webhook_url, cfg.whatsapp_api_token)
+    return SandboxWhatsAppAdapter()
+
+
 def dispatch_notification(
     db: Session,
     *,
@@ -322,6 +468,8 @@ def dispatch_notification(
         res = get_sms_adapter().send_sms(recipient_address or "", body)
     elif channel == NotificationChannel.EMAIL:
         res = get_email_adapter().send_email(recipient_address or "", subject, body)
+    elif channel == NotificationChannel.WHATSAPP:
+        res = get_whatsapp_adapter().send_whatsapp(recipient_address or "", body)
     else:
         res = get_push_adapter().send_push(recipient_address or "topic:citizen", subject, body)
 

@@ -411,3 +411,111 @@ def purge_expired_evidence(db: Session, *, actor: User | None = None) -> int:
         )
         db.commit()
     return purged
+
+
+def _extract_image_dimensions(data: bytes, content_type: str) -> tuple[int | None, int | None]:
+    """Parse width and height from PNG or JPEG binary headers without external dependencies."""
+    if content_type == "image/png" and len(data) >= 24 and data[12:16] == b"IHDR":
+        w, h = struct.unpack(">II", data[16:24])
+        return int(w), int(h)
+    if content_type == "image/jpeg" and data.startswith(b"\xff\xd8"):
+        idx = 2
+        while idx + 4 < len(data):
+            if data[idx] != 0xFF:
+                break
+            marker = data[idx + 1]
+            if marker in (0xC0, 0xC1, 0xC2) and idx + 9 < len(data):
+                h, w = struct.unpack(">HH", data[idx + 5 : idx + 9])
+                return int(w), int(h)
+            if marker in (0xD8, 0xD9) or (0xD0 <= marker <= 0xD7):
+                idx += 2
+                continue
+            seg_len = struct.unpack(">H", data[idx + 2 : idx + 4])[0]
+            if seg_len < 2:
+                break
+            idx += 2 + seg_len
+    return None, None
+
+
+def analyze_evidence_photo(
+    db: Session,
+    *,
+    attachment: EvidenceAttachment,
+    complaint: Complaint,
+) -> dict:
+    """Inspect evidence photo integrity, resolution, EXIF/GPS presence, and reuse."""
+    data = read_evidence_bytes(attachment)
+    width, height = _extract_image_dimensions(data, attachment.content_type)
+    has_exif = b"Exif\x00\x00" in data[:65536]
+    has_gps_exif = has_exif and (b"GPS" in data[:65536] or b"\x88\x25" in data[:65536])
+
+    # Check if exact same photo checksum was uploaded on another complaint
+    dup_refs = (
+        db.execute(
+            select(Complaint.tracking_number)
+            .join(EvidenceAttachment, EvidenceAttachment.complaint_id == Complaint.id)
+            .where(
+                EvidenceAttachment.sha256_checksum == attachment.sha256_checksum,
+                EvidenceAttachment.complaint_id != complaint.id,
+            )
+            .limit(5)
+        )
+        .scalars()
+        .all()
+    )
+
+    flags: list[str] = []
+    quality_score = 72
+    if width and height:
+        pixels = width * height
+        if pixels >= 1280 * 720:
+            quality_score += 18
+        elif pixels < 320 * 240:
+            quality_score -= 25
+            flags.append("Low image resolution; details may be unclear")
+    elif attachment.size_bytes < 4096:
+        quality_score -= 20
+        flags.append("Very small file size; may be a thumbnail or placeholder")
+
+    if has_exif:
+        quality_score += 5
+    if has_gps_exif:
+        quality_score += 5
+    elif complaint.latitude is not None:
+        flags.append("Photo lacks embedded EXIF GPS metadata (using complaint coordinates)")
+
+    if dup_refs:
+        quality_score -= 30
+        flags.append(f"Identical image hash reused on: {', '.join(dup_refs)}")
+
+    quality_score = max(10, min(100, quality_score))
+
+    combined_ctx = (
+        f"{attachment.original_filename} {complaint.title} {complaint.description}".lower()
+    )
+    detected_context: list[str] = []
+    for label, kws in (
+        ("Water / Pipeline Leak", ("water", "pipe", "leak", "tap", "muddy")),
+        ("Road / Pothole Damage", ("road", "pothole", "crater", "asphalt")),
+        ("Electrical / Transformer", ("power", "wire", "transformer", "pole", "light")),
+        ("Sanitation / Drainage", ("garbage", "waste", "drain", "sewer", "overflow")),
+    ):
+        if any(k in combined_ctx for k in kws):
+            detected_context.append(label)
+
+    verdict = "VERIFIED_CLEAR" if quality_score >= 70 and not dup_refs else "REVIEW_RECOMMENDED"
+    return {
+        "evidence_id": str(attachment.id),
+        "filename": attachment.original_filename,
+        "content_type": attachment.content_type,
+        "size_bytes": attachment.size_bytes,
+        "width": width,
+        "height": height,
+        "has_exif": has_exif,
+        "has_gps_exif": has_gps_exif,
+        "duplicate_photo_complaints": list(dup_refs),
+        "quality_score": quality_score,
+        "verdict": verdict,
+        "detected_context": detected_context or ["General Civic Evidence"],
+        "flags": flags,
+    }

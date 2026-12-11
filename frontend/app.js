@@ -289,6 +289,7 @@ async function loadPublicTransparency() {
       ["Total Grievances", s.total_grievances],
       ["Resolved", s.resolved_grievances],
       ["Resolution Rate", `${s.resolution_rate_pct}%`],
+      ["Citizen Rating", s.avg_citizen_rating ? `${s.avg_citizen_rating} ★ (${s.total_ratings})` : "N/A"],
       ["AP Departments", s.active_departments],
       ["AP Jurisdictions", s.active_jurisdictions],
     ];
@@ -529,10 +530,33 @@ function renderEvidenceList(container, items) {
       )
     );
     if (!ev.is_quarantined && ev.scan_status === "CLEAN") {
-      const dlBtn = makeEl("button", "btn btn-secondary btn-sm top-gap", "Download");
+      const actions = makeEl("div", "inline-actions top-gap");
+      const dlBtn = makeEl("button", "btn btn-secondary btn-sm", "Download");
       dlBtn.type = "button";
       dlBtn.addEventListener("click", () => downloadEvidenceBlob(ev.id, ev.original_filename));
-      row.appendChild(dlBtn);
+      actions.appendChild(dlBtn);
+
+      if ((ev.content_type || "").startsWith("image/")) {
+        const aiBtn = makeEl("button", "btn btn-primary btn-sm", "Photo AI Check");
+        aiBtn.type = "button";
+        const aiBox = makeEl("div", "small muted top-gap hidden", "");
+        aiBtn.addEventListener("click", async () => {
+          try {
+            const res = await apiFetch(`/evidence/${ev.id}/ai-analyze`, { method: "POST" });
+            aiBox.classList.remove("hidden");
+            const dim = res.width && res.height ? `${res.width}x${res.height}px` : "Unknown dims";
+            const flags = (res.flags || []).length ? ` | Flags: ${res.flags.join("; ")}` : "";
+            aiBox.textContent = `Photo AI: ${res.verdict} (Quality ${res.quality_score}/100, ${dim}, EXIF=${res.has_exif ? "Yes" : "No"}, GPS=${res.has_gps_exif ? "Yes" : "No"}, Context: ${(res.detected_context || []).join(", ")})${flags}`;
+          } catch (err) {
+            showBanner(err.message, true);
+          }
+        });
+        actions.appendChild(aiBtn);
+        row.appendChild(actions);
+        row.appendChild(aiBox);
+      } else {
+        row.appendChild(actions);
+      }
     }
     container.appendChild(row);
   });
@@ -1087,6 +1111,70 @@ function renderBarChart(container, entries) {
   });
 }
 
+async function loadFeedbackSummary() {
+  try {
+    const fb = await apiFetch("/analytics/feedback-summary");
+    const dist = fb.rating_distribution || {};
+    renderBarChart($("feedback-bars"), [
+      ["5 Stars", dist["5"] || 0],
+      ["4 Stars", dist["4"] || 0],
+      ["3 Stars", dist["3"] || 0],
+      ["2 Stars", dist["2"] || 0],
+      ["1 Star", dist["1"] || 0],
+    ]);
+    const list = $("feedback-recent-list");
+    clearElement(list);
+    const items = fb.recent_feedback || [];
+    if (!items.length) {
+      list.appendChild(makeEl("p", "muted small", "No citizen ratings submitted yet."));
+      return;
+    }
+    items.slice(0, 5).forEach((item) => {
+      const el = makeEl("div", "list-item small");
+      el.appendChild(
+        makeEl("strong", "", `${item.tracking_number} • ${item.rating} ★ (${item.department_name})`)
+      );
+      if (item.feedback) el.appendChild(makeEl("div", "", item.feedback));
+      list.appendChild(el);
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function loadAutomationStatus() {
+  try {
+    const st = await apiFetch("/sla/automation-status");
+    const box = $("sla-automation-summary");
+    clearElement(box);
+    box.appendChild(
+      makeEl(
+        "div",
+        "list-item small",
+        `Auto-Escalate: ${st.auto_escalate_overdue ? "ENABLED" : "DISABLED"} | Worker Interval: ${st.sla_worker_interval_seconds}s | Monitored Open: ${st.open_complaints_monitored}`
+      )
+    );
+    box.appendChild(
+      makeEl(
+        "div",
+        "list-item small",
+        `Pending Triggers -> Warnings: ${st.pending_warnings}, Overdue: ${st.pending_overdue_marks}, L1: ${st.pending_l1_escalations}, L2: ${st.pending_l2_escalations}, L3: ${st.pending_l3_escalations}`
+      )
+    );
+    (st.recent_escalations || []).slice(0, 4).forEach((log) => {
+      box.appendChild(
+        makeEl(
+          "div",
+          "list-item small muted",
+          `[${log.trigger_type}] L${log.from_level}->L${log.to_level}: ${log.reason}`
+        )
+      );
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
 async function loadAnalytics() {
   try {
     const data = await apiFetch("/analytics/advanced");
@@ -1141,9 +1229,17 @@ async function loadAnalytics() {
       tr.appendChild(makeEl("td", "", o.assigned));
       tr.appendChild(makeEl("td", "", o.resolved));
       tr.appendChild(makeEl("td", "", o.overdue));
-      tr.appendChild(makeEl("td", "", `${o.resolution_rate_pct}%`));
+      tr.appendChild(
+        makeEl("td", "", o.avg_citizen_rating ? `${o.avg_citizen_rating} ★` : "-")
+      );
+      tr.appendChild(
+        makeEl("td", "", `${o.performance_score ?? o.resolution_rate_pct} (${o.grade || "-"})`)
+      );
       lbBody.appendChild(tr);
     });
+
+    loadFeedbackSummary();
+    loadAutomationStatus();
 
     const wBody = $("watchlist-tbody");
     clearElement(wBody);
@@ -1300,10 +1396,36 @@ function wireEvents() {
         });
         out.appendChild(fillBtn);
       }
+      if ($("voice-tts-toggle").checked && window.speechSynthesis && res.spoken_summary) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(res.spoken_summary);
+        utter.lang = state.currentLang === "te" ? "te-IN" : "en-IN";
+        window.speechSynthesis.speak(utter);
+      }
     } catch (err) {
       showBanner(err.message, true);
     }
   };
+
+  $("btn-voice-assist").addEventListener("click", () => {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      showBanner("Browser Speech Recognition not supported; please type your query.", true);
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = state.currentLang === "te" ? "te-IN" : "en-IN";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    showBanner("Listening... please speak your grievance or question.");
+    rec.onresult = (ev) => {
+      const spokenText = ev.results[0][0].transcript;
+      $("ai-assist-input").value = spokenText;
+      runAiAssist(spokenText);
+    };
+    rec.onerror = (ev) => showBanner(`Voice capture error: ${ev.error}`, true);
+    rec.start();
+  });
 
   $("btn-ai-assist").addEventListener("click", () => runAiAssist());
   document.querySelectorAll(".ai-chip").forEach((chip) => {
@@ -1885,6 +2007,114 @@ function wireEvents() {
   });
 
   $("btn-load-analytics").addEventListener("click", loadAnalytics);
+  $("btn-refresh-automation").addEventListener("click", loadAutomationStatus);
+
+  $("btn-live-report-html").addEventListener("click", async () => {
+    try {
+      const htmlText = await apiFetch("/analytics/live-report?format=html");
+      const blob = new Blob([htmlText], { type: "text/html;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
+  $("btn-live-report-json").addEventListener("click", async () => {
+    try {
+      const rep = await apiFetch("/analytics/live-report?format=json");
+      const box = $("live-report-preview");
+      clearElement(box);
+      box.classList.remove("hidden");
+      box.appendChild(makeEl("strong", "", rep.report_title));
+      box.appendChild(
+        makeEl(
+          "div",
+          "small muted",
+          `Generated: ${new Date(rep.generated_at).toLocaleString()} | By: ${rep.generated_by} (${rep.generated_by_role}) | Scope: ${rep.jurisdiction_scope}`
+        )
+      );
+      const s = rep.summary;
+      box.appendChild(
+        makeEl(
+          "p",
+          "small top-gap",
+          `Health Score: ${s.governance_health_score}/100 | Total: ${s.total_complaints} | Open: ${s.open_complaints} | Resolved: ${s.resolved_complaints} | Overdue: ${s.overdue_complaints} | SLA Compliance: ${s.sla_compliance_pct}% | Avg Rating: ${s.avg_citizen_rating || "N/A"}`
+        )
+      );
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
+  $("whatsapp-sim-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch("/whatsapp/simulate", {
+        method: "POST",
+        body: JSON.stringify({
+          from_phone: $("wa-phone").value,
+          sender_name: $("wa-name").value || "WhatsApp Citizen",
+          message: $("wa-message").value,
+        }),
+      });
+      const out = $("whatsapp-sim-output");
+      clearElement(out);
+      out.classList.remove("hidden");
+      out.appendChild(makeEl("strong", "", `WhatsApp Bot (${res.action})`));
+      out.appendChild(makeEl("div", "small top-gap", res.reply));
+      loadPublicTransparency();
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
+  $("btn-ops-scan-dups").addEventListener("click", async () => {
+    if (!state.selectedComplaintId) return;
+    try {
+      const dups = await apiFetch(`/complaints/${state.selectedComplaintId}/duplicates`);
+      const box = $("ops-duplicates-list");
+      clearElement(box);
+      if (!dups.length) {
+        box.appendChild(makeEl("p", "muted small", "No AI duplicate candidates found."));
+        return;
+      }
+      dups.forEach((d) => {
+        const item = makeEl("div", "list-item small");
+        item.appendChild(
+          makeEl(
+            "strong",
+            "",
+            `${d.tracking_number} (${d.status}) — ${Math.round(d.similarity_score * 100)}% match`
+          )
+        );
+        item.appendChild(makeEl("div", "", d.title));
+        const linkBtn = makeEl("button", "btn btn-danger btn-sm top-gap", "Link & Close as Duplicate");
+        linkBtn.type = "button";
+        linkBtn.addEventListener("click", async () => {
+          try {
+            await apiFetch(`/complaints/${state.selectedComplaintId}/mark-duplicate`, {
+              method: "POST",
+              body: JSON.stringify({
+                master_complaint_id: d.id,
+                remarks: "Merged via AI duplicate detector",
+                close_duplicate: true,
+              }),
+            });
+            showBanner(`Linked as duplicate of ${d.tracking_number}.`);
+            loadOpsQueue();
+            openOpsComplaintDetail(state.selectedComplaintId);
+          } catch (err) {
+            showBanner(err.message, true);
+          }
+        });
+        item.appendChild(linkBtn);
+        box.appendChild(item);
+      });
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
   $("btn-run-sla").addEventListener("click", async () => {
     try {
       const res = await apiFetch("/sla/process-escalations", { method: "POST" });

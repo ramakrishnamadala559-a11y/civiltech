@@ -262,3 +262,82 @@ def process_sla_escalations(db: Session, *, now: datetime | None = None) -> dict
 
     db.commit()
     return stats
+
+
+def get_sla_automation_status(db: Session, *, now: datetime | None = None) -> dict:
+    """Return automation configuration, pending warning/escalation counts, and recent logs."""
+    settings = get_settings()
+    current_time = now or utcnow()
+    open_complaints = (
+        db.execute(select(Complaint).where(Complaint.status.notin_(TERMINAL_STATUSES)))
+        .scalars()
+        .all()
+    )
+
+    due_warning = 0
+    due_overdue = 0
+    pending_l1 = 0
+    pending_l2 = 0
+    pending_l3 = 0
+
+    for c in open_complaints:
+        if not c.sla_due_at:
+            continue
+        created = _ensure_aware(c.created_at)
+        due = _ensure_aware(c.sla_due_at)
+        total_sec = max((due - created).total_seconds(), 1.0)
+        elapsed_sec = (current_time - created).total_seconds()
+        elapsed_h = elapsed_sec / 3600.0
+        if (
+            not c.sla_warning_sent
+            and elapsed_sec / total_sec >= settings.sla_warning_threshold_ratio
+            and current_time < due
+        ):
+            due_warning += 1
+        if current_time > due and not c.is_overdue:
+            due_overdue += 1
+
+        policy = db.get(SLAPolicy, c.sla_policy_id) if c.sla_policy_id else None
+        l1_h = policy.escalation_l1_hours if policy else 48
+        l2_h = policy.escalation_l2_hours if policy else 72
+        l3_h = policy.escalation_l3_hours if policy else 120
+        if elapsed_h >= l3_h and c.escalation_level < 3:
+            pending_l3 += 1
+        elif elapsed_h >= l2_h and c.escalation_level < 2:
+            pending_l2 += 1
+        elif elapsed_h >= l1_h and c.escalation_level < 1:
+            pending_l1 += 1
+
+    recent_logs = (
+        db.execute(
+            select(ComplaintEscalationLog)
+            .order_by(ComplaintEscalationLog.created_at.desc())
+            .limit(15)
+        )
+        .scalars()
+        .all()
+    )
+
+    return {
+        "auto_escalate_overdue": settings.auto_escalate_overdue,
+        "sla_worker_interval_seconds": settings.sla_worker_interval_seconds,
+        "sla_warning_threshold_ratio": settings.sla_warning_threshold_ratio,
+        "open_complaints_monitored": len(open_complaints),
+        "pending_warnings": due_warning,
+        "pending_overdue_marks": due_overdue,
+        "pending_l1_escalations": pending_l1,
+        "pending_l2_escalations": pending_l2,
+        "pending_l3_escalations": pending_l3,
+        "recent_escalations": [
+            {
+                "id": str(log.id),
+                "complaint_id": str(log.complaint_id),
+                "from_level": log.from_level,
+                "to_level": log.to_level,
+                "trigger_type": log.trigger_type,
+                "reason": log.reason,
+                "created_at": log.created_at.isoformat(),
+            }
+            for log in recent_logs
+        ],
+    }

@@ -17,6 +17,7 @@ class NotificationChannel(StrEnum):
     SMS = "SMS"
     EMAIL = "EMAIL"
     PUSH = "PUSH"
+    WHATSAPP = "WHATSAPP"
 
 
 class NotificationStatus(StrEnum):

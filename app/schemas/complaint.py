@@ -20,7 +20,9 @@ class ComplaintCreateRequest(BaseModel):
     jurisdiction_id: uuid.UUID | None = None
     address_text: str | None = Field(default=None, max_length=500)
     ward_or_village: str | None = Field(default=None, max_length=150)
-    channel: str = Field(default="WEB", pattern=r"^(WEB|MOBILE|CALL_CENTER|SECRETARIAT)$")
+    channel: str = Field(
+        default="WEB", pattern=r"^(WEB|MOBILE|CALL_CENTER|SECRETARIAT|WHATSAPP)$"
+    )
     is_anonymous: bool = False
 
     # Required if submitted without authenticated citizen session
@@ -258,6 +260,7 @@ class CitizenAssistRequest(BaseModel):
 
 class CitizenAssistResponse(BaseModel):
     reply: str
+    spoken_summary: str
     language: str
     intent: str
     draft_title: str | None = None
@@ -273,3 +276,9 @@ class CitizenAssistResponse(BaseModel):
     matched_jurisdiction_name: str | None = None
     checklist: list[str]
     potential_duplicates: list[DuplicateCandidateOut]
+
+
+class ComplaintMarkDuplicateRequest(BaseModel):
+    master_complaint_id: uuid.UUID
+    remarks: str | None = Field(default=None, max_length=500)
+    close_duplicate: bool = True

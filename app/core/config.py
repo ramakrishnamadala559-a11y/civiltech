@@ -102,6 +102,13 @@ class Settings(BaseSettings):
     fcm_project_id: str = ""
     fcm_service_account_json_path: str = ""
 
+    whatsapp_provider: Literal["sandbox", "meta_cloud", "twilio_whatsapp", "webhook"] = "sandbox"
+    whatsapp_api_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_webhook_secret: str = ""
+    whatsapp_webhook_url: str = ""
+    whatsapp_from_number: str = ""
+
     # SLA & Scheduler
     sla_worker_interval_seconds: int = 60
     sla_warning_threshold_ratio: float = 0.75

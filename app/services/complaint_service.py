@@ -44,6 +44,7 @@ from app.schemas.complaint import (
     ComplaintDetailOut,
     ComplaintEscalateRequest,
     ComplaintFeedbackRequest,
+    ComplaintMarkDuplicateRequest,
     ComplaintStatusUpdateRequest,
     ComplaintSummaryOut,
     ComplaintTransferDepartmentRequest,
@@ -701,6 +702,79 @@ def transfer_complaint_department(
             "from_department_id": str(prev_dept),
             "to_department_id": str(target_dept.id),
             "reason": payload.reason,
+        },
+        ip_address=ip_address,
+    )
+    db.commit()
+    db.refresh(complaint)
+    return complaint
+
+
+def mark_complaint_as_duplicate(
+    db: Session,
+    *,
+    complaint: Complaint,
+    payload: ComplaintMarkDuplicateRequest,
+    actor: User,
+    ip_address: str | None = None,
+) -> Complaint:
+    """Link a complaint as a duplicate of a primary grievance and optionally close it."""
+    assert_complaint_access(db, complaint, actor)
+    if payload.master_complaint_id == complaint.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A complaint cannot be marked as duplicate of itself",
+        )
+    master = db.get(Complaint, payload.master_complaint_id)
+    if not master:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Primary complaint not found"
+        )
+    assert_complaint_access(db, master, actor)
+
+    prev_status = complaint.status
+    note = (
+        f"Linked as duplicate of {master.tracking_number}"
+        + (f": {payload.remarks}" if payload.remarks else "")
+    )
+    if payload.close_duplicate and complaint.status not in {
+        ComplaintStatus.RESOLVED.value,
+        ComplaintStatus.CLOSED.value,
+        ComplaintStatus.REJECTED.value,
+    }:
+        complaint.status = ComplaintStatus.RESOLVED.value
+        complaint.resolved_at = utcnow()
+        complaint.resolution_summary = note
+
+    db.add(
+        ComplaintStatusHistory(
+            complaint_id=complaint.id,
+            from_status=prev_status,
+            to_status=complaint.status,
+            changed_by_id=actor.id,
+            remarks=note,
+            is_public=True,
+        )
+    )
+    db.add(
+        ComplaintComment(
+            complaint_id=complaint.id,
+            author_id=actor.id,
+            author_role=actor.role,
+            body=note,
+            is_internal=False,
+        )
+    )
+    record_audit_event(
+        db,
+        actor_id=actor.id,
+        actor_role=actor.role,
+        action="COMPLAINT_MARKED_DUPLICATE",
+        resource_type="complaint",
+        resource_id=str(complaint.id),
+        details={
+            "master_complaint_id": str(master.id),
+            "master_tracking_number": master.tracking_number,
         },
         ip_address=ip_address,
     )

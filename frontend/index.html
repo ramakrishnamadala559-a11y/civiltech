@@ -65,9 +65,14 @@
               <button type="button" class="btn btn-secondary btn-sm ai-chip" data-prompt="How to track my complaint?">Track Help</button>
             </div>
             <div class="inline-actions top-gap">
-              <input id="ai-assist-input" type="text" placeholder="Ask AI Assistant or describe your problem..." aria-label="AI Citizen Assistant input" />
+              <input id="ai-assist-input" type="text" placeholder="Ask AI Assistant or speak/describe your problem..." aria-label="AI Citizen Assistant input" />
+              <button type="button" id="btn-voice-assist" class="btn btn-secondary btn-sm" title="Voice input (English/Telugu)">Voice Mic</button>
               <button type="button" id="btn-ai-assist" class="btn btn-primary btn-sm">Ask AI</button>
             </div>
+            <label class="checkbox-row small top-gap" for="voice-tts-toggle">
+              <input id="voice-tts-toggle" type="checkbox" />
+              <span>Speak AI response aloud (Voice Assistant TTS)</span>
+            </label>
             <div id="ai-assist-output" class="triage-box hidden top-gap" aria-live="polite"></div>
           </div>
 
@@ -294,6 +299,26 @@
           <div id="tracking-result" class="receipt-box hidden" aria-live="polite"></div>
         </article>
       </div>
+
+      <article id="whatsapp-bot-card" class="card top-gap">
+        <h3>WhatsApp Citizen Bot &amp; Intake Simulator</h3>
+        <p class="small muted">Send a WhatsApp message like <code>HELP</code>, <code>TRACK AP-CP-2026-XXXXXX</code>, or report a civic issue directly via WhatsApp.</p>
+        <form id="whatsapp-sim-form" class="grid-2-compact top-gap">
+          <label for="wa-phone">WhatsApp Mobile *
+            <input id="wa-phone" type="tel" required pattern="^\+?[0-9]{10,15}$" placeholder="+919876543210" />
+          </label>
+          <label for="wa-name">Citizen Name
+            <input id="wa-name" type="text" value="WhatsApp Citizen" />
+          </label>
+          <label for="wa-message">WhatsApp Message *
+            <input id="wa-message" type="text" required minlength="2" placeholder="e.g., Street light off near Ward 5 or TRACK AP-CP-..." />
+          </label>
+          <div class="inline-actions" style="align-self: end;">
+            <button type="submit" class="btn btn-primary btn-sm">Send WhatsApp Message</button>
+          </div>
+        </form>
+        <div id="whatsapp-sim-output" class="triage-box hidden top-gap" aria-live="polite"></div>
+      </article>
     </section>
 
     <!-- VIEW 3: OFFICER / DEPT HEAD OPERATIONS -->
@@ -350,6 +375,21 @@
         <h3>Grievance Action Panel: <span id="ops-selected-tracking"></span></h3>
         <div id="ops-complaint-summary" class="list-item"></div>
         <div class="grid-2 top-gap">
+        <article class="card">
+          <h3>Citizen Feedback &amp; Satisfaction</h3>
+          <div id="feedback-bars" class="bar-chart"></div>
+          <div id="feedback-recent-list" class="list-stack top-gap"></div>
+        </article>
+        <article id="sla-automation-card" class="card">
+          <div class="card-header-row">
+            <h3>Automation Escalation Monitor</h3>
+            <button type="button" id="btn-refresh-automation" class="btn btn-secondary btn-sm">Check Rules</button>
+          </div>
+          <div id="sla-automation-summary" class="list-stack"></div>
+        </article>
+      </div>
+
+      <div class="grid-2 top-gap">
           <form id="ops-status-form" class="stack-form">
             <label for="ops-new-status">Update Status
               <select id="ops-new-status">
@@ -398,6 +438,21 @@
         </div>
 
         <div class="grid-2 top-gap">
+        <article class="card">
+          <h3>Citizen Feedback &amp; Satisfaction</h3>
+          <div id="feedback-bars" class="bar-chart"></div>
+          <div id="feedback-recent-list" class="list-stack top-gap"></div>
+        </article>
+        <article id="sla-automation-card" class="card">
+          <div class="card-header-row">
+            <h3>Automation Escalation Monitor</h3>
+            <button type="button" id="btn-refresh-automation" class="btn btn-secondary btn-sm">Check Rules</button>
+          </div>
+          <div id="sla-automation-summary" class="list-stack"></div>
+        </article>
+      </div>
+
+      <div class="grid-2 top-gap">
           <div>
             <h4>Comments &amp; Internal Officer Notes</h4>
             <div id="ops-comments-list" class="list-stack"></div>
@@ -413,8 +468,12 @@
             </form>
           </div>
           <div>
-            <h4>Evidence &amp; Status History</h4>
+            <h4>Evidence, AI Duplicate Check &amp; Status History</h4>
             <div id="ops-evidence-list" class="list-stack"></div>
+            <div class="inline-actions top-gap">
+              <button type="button" id="btn-ops-scan-dups" class="btn btn-secondary btn-sm">Scan AI Duplicates</button>
+            </div>
+            <div id="ops-duplicates-list" class="list-stack top-gap"></div>
             <ul id="ops-timeline-list" class="timeline-list top-gap"></ul>
           </div>
         </div>
@@ -435,12 +494,15 @@
         <h2 id="heading-analytics" data-i18n="analyticsHeading">Performance Monitoring &amp; SLA Analytics</h2>
         <div class="inline-actions">
           <button type="button" id="btn-load-analytics" class="btn btn-primary btn-sm">Refresh KPIs</button>
+          <button type="button" id="btn-live-report-html" class="btn btn-secondary btn-sm">Live Govt Report (Print/HTML)</button>
+          <button type="button" id="btn-live-report-json" class="btn btn-secondary btn-sm">Preview Live Report</button>
           <button type="button" id="btn-export-csv" class="btn btn-secondary btn-sm">Export CSV</button>
           <button type="button" id="btn-run-sla" class="btn btn-danger btn-sm">Run SLA Escalation Sweep</button>
         </div>
       </div>
 
       <div id="kpi-cards" class="kpi-grid"></div>
+      <div id="live-report-preview" class="receipt-box hidden top-gap" aria-live="polite"></div>
 
       <div class="grid-2 top-gap">
         <article class="card">
@@ -466,11 +528,11 @@
 
       <div class="grid-2 top-gap">
         <article class="card">
-          <h3>Officer Workload Leaderboard</h3>
+          <h3>Officer Performance Scoreboard</h3>
           <div class="table-wrap">
             <table class="data-table">
               <thead>
-                <tr><th>Officer</th><th>Assigned</th><th>Resolved</th><th>Overdue</th><th>Rate %</th></tr>
+                <tr><th>Officer</th><th>Assigned</th><th>Resolved</th><th>Overdue</th><th>Rating</th><th>Score (Grade)</th></tr>
               </thead>
               <tbody id="officer-leaderboard-tbody"></tbody>
             </table>
@@ -486,6 +548,21 @@
               <tbody id="watchlist-tbody"></tbody>
             </table>
           </div>
+        </article>
+      </div>
+
+      <div class="grid-2 top-gap">
+        <article class="card">
+          <h3>Citizen Feedback &amp; Satisfaction</h3>
+          <div id="feedback-bars" class="bar-chart"></div>
+          <div id="feedback-recent-list" class="list-stack top-gap"></div>
+        </article>
+        <article id="sla-automation-card" class="card">
+          <div class="card-header-row">
+            <h3>Automation Escalation Monitor</h3>
+            <button type="button" id="btn-refresh-automation" class="btn btn-secondary btn-sm">Check Rules</button>
+          </div>
+          <div id="sla-automation-summary" class="list-stack"></div>
         </article>
       </div>
 

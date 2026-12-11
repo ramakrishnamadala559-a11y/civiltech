@@ -92,6 +92,22 @@ def download_evidence(
     )
 
 
+@router.post("/{evidence_id}/ai-analyze")
+def ai_analyze_evidence(
+    evidence_id: uuid.UUID,
+    current_user: User = Depends(require_permission(Permission.EVIDENCE_READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    att = db.get(EvidenceAttachment, evidence_id)
+    if not att:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidence not found")
+    complaint = db.get(Complaint, att.complaint_id)
+    if not complaint:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Complaint not found")
+    assert_complaint_access(db, complaint, current_user)
+    return evidence_service.analyze_evidence_photo(db, attachment=att, complaint=complaint)
+
+
 @router.patch("/{evidence_id}/retention", response_model=EvidenceOut)
 def update_retention(
     evidence_id: uuid.UUID,

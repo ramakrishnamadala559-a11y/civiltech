@@ -14,6 +14,7 @@ from app.api.v1 import (
     sla,
     tracking,
     users,
+    whatsapp,
 )
 
 api_v1_router = APIRouter()
@@ -28,3 +29,4 @@ api_v1_router.include_router(sla.router)
 api_v1_router.include_router(notifications.router)
 api_v1_router.include_router(analytics.router)
 api_v1_router.include_router(audit.router)
+api_v1_router.include_router(whatsapp.router)

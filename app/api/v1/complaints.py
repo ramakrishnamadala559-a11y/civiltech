@@ -42,6 +42,7 @@ from app.schemas.complaint import (
     ComplaintDetailOut,
     ComplaintEscalateRequest,
     ComplaintFeedbackRequest,
+    ComplaintMarkDuplicateRequest,
     ComplaintStatusUpdateRequest,
     ComplaintSummaryOut,
     ComplaintTransferDepartmentRequest,
@@ -50,7 +51,11 @@ from app.schemas.complaint import (
     TriagePreviewResponse,
 )
 from app.services import complaint_service
-from app.services.triage_service import analyze_grievance_triage, generate_citizen_assist
+from app.services.triage_service import (
+    analyze_grievance_triage,
+    find_complaint_duplicates,
+    generate_citizen_assist,
+)
 
 router = APIRouter(prefix="/complaints", tags=["Complaints & Workflows"])
 settings = get_settings()
@@ -229,6 +234,40 @@ def update_status(
     if not complaint:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Complaint not found")
     updated = complaint_service.update_complaint_status(
+        db,
+        complaint=complaint,
+        payload=payload,
+        actor=current_user,
+        ip_address=get_client_ip(request),
+    )
+    return complaint_service.to_detail_out(updated, include_private_pii=True)
+
+
+@router.get("/{complaint_id}/duplicates")
+def list_complaint_duplicates(
+    complaint_id: uuid.UUID,
+    current_user: User = Depends(require_permission(Permission.COMPLAINT_READ_SCOPED)),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    complaint = db.get(Complaint, complaint_id)
+    if not complaint:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Complaint not found")
+    complaint_service.assert_complaint_access(db, complaint, current_user)
+    return find_complaint_duplicates(db, complaint=complaint)
+
+
+@router.post("/{complaint_id}/mark-duplicate", response_model=ComplaintDetailOut)
+def mark_duplicate_complaint(
+    request: Request,
+    complaint_id: uuid.UUID,
+    payload: ComplaintMarkDuplicateRequest,
+    current_user: User = Depends(require_permission(Permission.COMPLAINT_UPDATE_STATUS)),
+    db: Session = Depends(get_db),
+) -> ComplaintDetailOut:
+    complaint = db.get(Complaint, complaint_id)
+    if not complaint:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Complaint not found")
+    updated = complaint_service.mark_complaint_as_duplicate(
         db,
         complaint=complaint,
         payload=payload,

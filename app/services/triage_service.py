@@ -401,6 +401,7 @@ def generate_citizen_assist(
         )
         return {
             "reply": reply,
+            "spoken_summary": reply,
             "language": language,
             "intent": "TRACKING_HELP",
             "draft_title": None,
@@ -434,6 +435,7 @@ def generate_citizen_assist(
         )
         return {
             "reply": reply,
+            "spoken_summary": reply,
             "language": language,
             "intent": "SLA_APPEAL_HELP",
             "draft_title": None,
@@ -537,8 +539,10 @@ def generate_citizen_assist(
             f"({triage['suggested_priority']} priority).{sla_txt}{dup_txt}"
         )
 
+    spoken = reply.replace("->", "to") if language == "en" else reply
     return {
         "reply": reply,
+        "spoken_summary": spoken,
         "language": language,
         "intent": "GRIEVANCE_DRAFT",
         "draft_title": draft_title,
@@ -555,3 +559,60 @@ def generate_citizen_assist(
         "checklist": checklist,
         "potential_duplicates": triage["potential_duplicates"],
     }
+
+
+def find_complaint_duplicates(db: Session, *, complaint: Complaint) -> list[dict]:
+    """Find potential duplicate complaints for an existing grievance across same dept/area."""
+    target_tokens = _tokenize(f"{complaint.title} {complaint.description}")
+    if not target_tokens:
+        return []
+
+    cutoff = utcnow() - timedelta(days=45)
+    q = (
+        select(Complaint)
+        .where(
+            Complaint.id != complaint.id,
+            Complaint.department_id == complaint.department_id,
+            Complaint.created_at >= cutoff,
+            Complaint.status != ComplaintStatus.REJECTED.value,
+        )
+        .order_by(Complaint.created_at.desc())
+        .limit(150)
+    )
+    rows = db.execute(q).scalars().all()
+    matches: list[dict] = []
+    for row in rows:
+        row_tokens = _tokenize(f"{row.title} {row.description}")
+        if not row_tokens:
+            continue
+        union_len = len(target_tokens | row_tokens)
+        jaccard = len(target_tokens & row_tokens) / union_len if union_len else 0.0
+        dist_km: float | None = None
+        if (
+            complaint.latitude is not None
+            and complaint.longitude is not None
+            and row.latitude is not None
+            and row.longitude is not None
+        ):
+            dist_km = round(
+                _haversine_km(
+                    complaint.latitude, complaint.longitude, row.latitude, row.longitude
+                ),
+                2,
+            )
+
+        if jaccard >= 0.22 or (dist_km is not None and dist_km <= 1.5 and jaccard >= 0.1):
+            matches.append(
+                {
+                    "id": str(row.id),
+                    "tracking_number": row.tracking_number,
+                    "title": row.title,
+                    "status": row.status,
+                    "priority": row.priority,
+                    "jurisdiction_name": row.jurisdiction.name if row.jurisdiction else None,
+                    "similarity_score": round(jaccard, 2),
+                    "distance_km": dist_km,
+                }
+            )
+    matches.sort(key=lambda m: (m["similarity_score"], -(m["distance_km"] or 999.0)), reverse=True)
+    return matches[:5]

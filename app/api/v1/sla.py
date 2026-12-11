@@ -15,7 +15,7 @@ from app.db.models.user import User
 from app.db.session import get_db
 from app.schemas.admin import SLAPolicyCreateRequest, SLAPolicyOut
 from app.services.audit_service import record_audit_event
-from app.services.sla_service import process_sla_escalations
+from app.services.sla_service import get_sla_automation_status, process_sla_escalations
 
 router = APIRouter(prefix="/sla", tags=["SLA Policies & Escalation"])
 
@@ -76,6 +76,14 @@ def deactivate_sla_policy(
     policy.is_active = False
     db.commit()
     return {"message": "SLA policy deactivated"}
+
+
+@router.get("/automation-status")
+def sla_automation_status(
+    current_user: User = Depends(require_permission(Permission.SLA_READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    return get_sla_automation_status(db)
 
 
 @router.post("/process-escalations")
