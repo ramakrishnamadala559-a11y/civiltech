@@ -127,7 +127,13 @@ def list_jurisdictions(
 ) -> list[JurisdictionOut]:
     q = select(Jurisdiction).where(Jurisdiction.is_active.is_(True))
     if level:
-        q = q.where(Jurisdiction.level == level.upper())
+        lvl = level.upper()
+        if lvl == "ULB":
+            q = q.where(
+                Jurisdiction.level.in_(["ULB", "MUNICIPAL_CORPORATION", "MUNICIPALITY"])
+            )
+        else:
+            q = q.where(Jurisdiction.level == lvl)
     if parent_id:
         q = q.where(Jurisdiction.parent_id == parent_id)
     rows = db.execute(q.order_by(Jurisdiction.name.asc())).scalars().all()

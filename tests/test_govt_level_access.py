@@ -55,6 +55,7 @@ def test_access_profile_and_govt_tier_provisioning_boundaries(
     assert set(col_prof["manageable_roles"]) == {
         "DEPARTMENT_HEAD",
         "DEPARTMENT_OFFICER",
+        "GOVERNMENT_OFFICIAL",
         "SECRETARIAT_OFFICER",
     }
 

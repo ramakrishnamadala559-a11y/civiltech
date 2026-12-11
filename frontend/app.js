@@ -296,17 +296,17 @@ function updateRoleUI() {
   const isOfficial = user && user.role !== "CITIZEN";
   const isAnalyticsRole =
     user &&
-    ["DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER", "AUDITOR", "SUPER_ADMIN"].includes(user.role);
+    ["DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_ADMIN", "STATE_NODAL_OFFICER", "AUDITOR", "SUPER_ADMIN"].includes(user.role);
   const isGovernanceRole =
     user &&
-    ["DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER", "AUDITOR", "SUPER_ADMIN"].includes(user.role);
+    ["DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_ADMIN", "STATE_NODAL_OFFICER", "AUDITOR", "SUPER_ADMIN"].includes(user.role);
   const canAssignOrAppeal =
     user &&
-    ["SECRETARIAT_OFFICER", "DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER", "SUPER_ADMIN"].includes(user.role);
+    ["SECRETARIAT_OFFICER", "DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_ADMIN", "STATE_NODAL_OFFICER", "SUPER_ADMIN"].includes(user.role);
   const canReviewAppeals =
-    user && ["DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER", "SUPER_ADMIN"].includes(user.role);
+    user && ["DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_ADMIN", "STATE_NODAL_OFFICER", "SUPER_ADMIN"].includes(user.role);
   const canTransferDept =
-    user && ["DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER", "SUPER_ADMIN"].includes(user.role);
+    user && ["DISTRICT_COLLECTOR", "STATE_ADMIN", "STATE_NODAL_OFFICER", "SUPER_ADMIN"].includes(user.role);
 
   $("nav-operations").classList.toggle("hidden", !isOfficial);
   $("nav-analytics").classList.toggle("hidden", !isAnalyticsRole);
@@ -382,6 +382,19 @@ async function loadAccessProfile() {
     $("sla-policies-card").classList.toggle("hidden", !hasPerm("sla:read"));
     $("create-sla-form").classList.toggle("hidden", !hasPerm("sla:manage"));
 
+    const roleDescriptions = {
+      CITIZEN: "Citizen — Submit and track complaints",
+      GOVERNMENT_OFFICIAL: "Government Official — View and manage assigned complaints",
+      SECRETARIAT_OFFICER: "Secretariat Officer — Ward/Village intake & field redressal",
+      DEPARTMENT_OFFICER: "Department Officer — Mandal/ULB department officer",
+      DEPARTMENT_HEAD: "Department Head — Monitor department complaints",
+      DISTRICT_COLLECTOR: "District Collector — Monitor district-wide complaints",
+      STATE_ADMIN: "State Admin — Monitor state-wide complaints",
+      STATE_NODAL_OFFICER: "State Nodal Officer — State grievance oversight",
+      AUDITOR: "Auditor — Immutable audit & compliance read-only",
+      SUPER_ADMIN: "Super Admin — Manage the entire platform",
+    };
+
     const canCreateOfficers =
       hasPerm("user:manage") && Array.isArray(p.manageable_roles) && p.manageable_roles.length > 0;
     $("create-officer-form").classList.toggle("hidden", !canCreateOfficers);
@@ -389,10 +402,13 @@ async function loadAccessProfile() {
       const roleSel = $("uo-role");
       clearElement(roleSel);
       p.manageable_roles.forEach((r) => {
-        const opt = makeEl("option", "", r);
+        const opt = makeEl("option", "", roleDescriptions[r] || r);
         opt.value = r;
         roleSel.appendChild(opt);
       });
+    }
+    if (state.jurisdictions && state.jurisdictions.length) {
+      populateAdminJurisdictionDropdown();
     }
 
     const box = $("govt-access-summary");
@@ -400,18 +416,81 @@ async function loadAccessProfile() {
     const chainText = (p.jurisdiction_chain || [])
       .map((j) => `${j.name} [${j.level}]`)
       .join(" -> ");
+    const mfaRow = makeEl(
+      "div",
+      "list-item small",
+      `MFA Status: ${p.mfa_enabled ? (p.mfa_verified_in_session ? "Enabled & Verified" : "Enabled (Unverified Session)") : "Not Enrolled"}`
+    );
+    if (!p.mfa_enabled) {
+      const mfaBtn = makeEl("button", "btn btn-secondary btn-sm", "Enroll MFA");
+      mfaBtn.type = "button";
+      mfaBtn.style.marginLeft = "0.5rem";
+      mfaBtn.addEventListener("click", () => switchView("auth"));
+      mfaRow.appendChild(mfaBtn);
+    }
     const rows = [
-      `Role & Tier: ${p.role} (${p.government_level}, Rank ${p.government_tier_rank})`,
+      `Role & Tier: ${roleDescriptions[p.role] || p.role} (${p.government_level}, Rank ${p.government_tier_rank})`,
       `Department: ${p.department_name || "All / State Oversight"}`,
-      `Jurisdiction Chain: ${chainText || (p.scoped_jurisdiction_count === -1 ? "All Andhra Pradesh (Statewide)" : "Unassigned")}`,
+      `Jurisdiction Body: ${p.jurisdiction_name ? `${p.jurisdiction_name} [${p.jurisdiction_level || ""}]` : "Statewide"} | Chain: ${chainText || "All Andhra Pradesh"}`,
       `Manageable Subordinate Roles: ${(p.manageable_roles || []).join(", ") || "None"}`,
-      `MFA Status: ${p.mfa_enabled ? (p.mfa_verified_in_session ? "Enabled & Verified" : "Enabled (Unverified Session)") : "Not Enrolled"}`,
-      `Permissions (${(p.permissions || []).length}): ${(p.permissions || []).join(", ")}`,
     ];
     rows.forEach((txt) => box.appendChild(makeEl("div", "list-item small", txt)));
+    box.appendChild(mfaRow);
+
+    const permCard = makeEl("div", "list-item small");
+    permCard.appendChild(makeEl("strong", "", `Permissions (${(p.permissions || []).length}):`));
+    const permWrap = makeEl("div", "inline-actions top-gap");
+    (p.permissions || []).forEach((perm) => {
+      permWrap.appendChild(makeEl("span", "badge", perm));
+    });
+    permCard.appendChild(permWrap);
+    box.appendChild(permCard);
   } catch {
     // Non-fatal
   }
+}
+
+function getAdminScopedJurisdictions() {
+  const all = state.jurisdictions || [];
+  const prof = state.accessProfile;
+  if (!prof || prof.role === "SUPER_ADMIN" || !prof.jurisdiction_id) return all;
+  const rootId = prof.jurisdiction_id;
+  return all.filter((j) => {
+    let curr = j;
+    const seen = new Set();
+    while (curr && !seen.has(curr.id)) {
+      if (curr.id === rootId) return true;
+      seen.add(curr.id);
+      curr = curr.parent_id ? state.jurMap.get(curr.parent_id) : null;
+    }
+    return false;
+  });
+}
+
+function populateAdminJurisdictionDropdown() {
+  const selectEl = $("uo-jur");
+  if (!selectEl) return;
+  const levelFilter = $("uo-jur-level")?.value || "ALL";
+  const scoped = getAdminScopedJurisdictions();
+  const filtered =
+    levelFilter === "ALL"
+      ? scoped
+      : levelFilter === "ULB"
+        ? scoped.filter((j) => ["ULB", "MUNICIPAL_CORPORATION", "MUNICIPALITY"].includes(j.level))
+        : scoped.filter((j) => j.level === levelFilter);
+
+  clearElement(selectEl);
+  const def = makeEl("option", "", "-- Default / Inherit Admin Scope --");
+  def.value = "";
+  selectEl.appendChild(def);
+  filtered
+    .slice()
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .forEach((j) => {
+      const opt = makeEl("option", "", `${j.name} [${j.level}]`);
+      opt.value = j.id;
+      selectEl.appendChild(opt);
+    });
 }
 
 async function loadGovernanceUsers() {
@@ -424,18 +503,70 @@ async function loadGovernanceUsers() {
       box.appendChild(makeEl("p", "muted small", "No officers found in your government scope."));
       return;
     }
-    const manageableSet = new Set((state.accessProfile && state.accessProfile.manageable_roles) || []);
-    users.slice(0, 25).forEach((u) => {
+    const manageableRoles = (state.accessProfile && state.accessProfile.manageable_roles) || [];
+    const manageableSet = new Set(manageableRoles);
+    const scopedJurs = getAdminScopedJurisdictions()
+      .slice()
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    users.slice(0, 30).forEach((u) => {
       const item = makeEl("div", "list-item");
+      const jurObj = u.jurisdiction_id ? state.jurMap.get(u.jurisdiction_id) : null;
+      const jurLabel = jurObj ? `${jurObj.name} [${jurObj.level}]` : "Statewide / Unassigned";
       item.appendChild(
         makeEl("strong", "", `${u.full_name} — ${u.role}${u.is_active ? "" : " [INACTIVE]"}`)
       );
-      item.appendChild(makeEl("div", "small muted", `${u.email}${u.designation ? ` • ${u.designation}` : ""}`));
+      item.appendChild(
+        makeEl(
+          "div",
+          "small muted",
+          `${u.email}${u.designation ? ` • ${u.designation}` : ""} • Jurisdiction: ${jurLabel}`
+        )
+      );
       if (hasPerm("user:manage") && manageableSet.has(u.role) && u.id !== state.user.id) {
+        const editRow = makeEl("div", "inline-actions top-gap");
+        const rSel = makeEl("select", "");
+        rSel.ariaLabel = `Role for ${u.full_name}`;
+        manageableRoles.forEach((r) => {
+          const o = makeEl("option", "", r);
+          o.value = r;
+          rSel.appendChild(o);
+        });
+        rSel.value = u.role;
+
+        const jSel = makeEl("select", "");
+        jSel.ariaLabel = `Jurisdiction for ${u.full_name}`;
+        const jEmpty = makeEl("option", "", "-- Keep / None --");
+        jEmpty.value = "";
+        jSel.appendChild(jEmpty);
+        scopedJurs.forEach((j) => {
+          const o = makeEl("option", "", `${j.name} [${j.level}]`);
+          o.value = j.id;
+          jSel.appendChild(o);
+        });
+        if (u.jurisdiction_id) jSel.value = u.jurisdiction_id;
+
+        const saveBtn = makeEl("button", "btn btn-primary btn-sm", "Assign Access");
+        saveBtn.type = "button";
+        saveBtn.addEventListener("click", async () => {
+          try {
+            const body = { role: rSel.value };
+            if (jSel.value) body.jurisdiction_id = jSel.value;
+            await apiFetch(`/users/${u.id}`, {
+              method: "PATCH",
+              body: JSON.stringify(body),
+            });
+            showBanner(`Updated jurisdiction & role access for ${u.full_name}.`);
+            loadGovernanceUsers();
+          } catch (err) {
+            showBanner(err.message, true);
+          }
+        });
+
         const btn = makeEl(
           "button",
-          `btn btn-sm top-gap ${u.is_active ? "btn-danger" : "btn-secondary"}`,
-          u.is_active ? "Deactivate Official" : "Reactivate Official"
+          `btn btn-sm ${u.is_active ? "btn-danger" : "btn-secondary"}`,
+          u.is_active ? "Deactivate" : "Reactivate"
         );
         btn.type = "button";
         btn.addEventListener("click", async () => {
@@ -450,7 +581,12 @@ async function loadGovernanceUsers() {
             showBanner(err.message, true);
           }
         });
-        item.appendChild(btn);
+
+        editRow.appendChild(rSel);
+        editRow.appendChild(jSel);
+        editRow.appendChild(saveBtn);
+        editRow.appendChild(btn);
+        item.appendChild(editRow);
       }
       box.appendChild(item);
     });
@@ -570,7 +706,8 @@ function syncManualJurisdictionCascade(stage = "init") {
     typeSel.disabled = true;
     const labels = {
       ALL: "All Local Bodies",
-      ULB: "Municipal Corp / Municipality (ULB)",
+      MUNICIPAL_CORPORATION: "Municipal Corporation",
+      MUNICIPALITY: "Municipality",
       MANDAL: "Mandal Parishad",
       GRAM_PANCHAYAT: "Gram Panchayat",
       WARD_SECRETARIAT: "Ward / Village Secretariat",
@@ -583,7 +720,7 @@ function syncManualJurisdictionCascade(stage = "init") {
     hiddenInput.value = "";
     if (summaryEl) {
       summaryEl.textContent =
-        "Auto-route via GPS coordinates, or choose District -> Municipal / Mandal / Panchayat above.";
+        "Auto-route via GPS coordinates, or choose District -> Municipal Corp / Municipality / Panchayat above.";
     }
     return;
   }
@@ -602,7 +739,12 @@ function syncManualJurisdictionCascade(stage = "init") {
     (j) => j.id !== distJur.id && getDistrictAncestorId(j, state.jurMap) === distJur.id
   );
   const byLevel = {
-    ULB: inDistrict.filter((j) => j.level === "ULB").sort((a, b) => a.name.localeCompare(b.name)),
+    MUNICIPAL_CORPORATION: inDistrict
+      .filter((j) => j.level === "MUNICIPAL_CORPORATION")
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    MUNICIPALITY: inDistrict
+      .filter((j) => ["MUNICIPALITY", "ULB"].includes(j.level))
+      .sort((a, b) => a.name.localeCompare(b.name)),
     MANDAL: inDistrict.filter((j) => j.level === "MANDAL").sort((a, b) => a.name.localeCompare(b.name)),
     GRAM_PANCHAYAT: inDistrict
       .filter((j) => j.level === "GRAM_PANCHAYAT")
@@ -613,10 +755,15 @@ function syncManualJurisdictionCascade(stage = "init") {
   };
 
   typeSel.disabled = false;
-  const nonSecCount = byLevel.ULB.length + byLevel.MANDAL.length + byLevel.GRAM_PANCHAYAT.length;
+  const nonSecCount =
+    byLevel.MUNICIPAL_CORPORATION.length +
+    byLevel.MUNICIPALITY.length +
+    byLevel.MANDAL.length +
+    byLevel.GRAM_PANCHAYAT.length;
   const countLabels = {
     ALL: `All Local Bodies (${nonSecCount})`,
-    ULB: `Municipal / ULB (${byLevel.ULB.length})`,
+    MUNICIPAL_CORPORATION: `Municipal Corporation (${byLevel.MUNICIPAL_CORPORATION.length})`,
+    MUNICIPALITY: `Municipality (${byLevel.MUNICIPALITY.length})`,
     MANDAL: `Mandal Parishad (${byLevel.MANDAL.length})`,
     GRAM_PANCHAYAT: `Gram Panchayat (${byLevel.GRAM_PANCHAYAT.length})`,
     WARD_SECRETARIAT: `Ward / Village Secretariat (${byLevel.WARD_SECRETARIAT.length})`,
@@ -625,10 +772,10 @@ function syncManualJurisdictionCascade(stage = "init") {
     if (countLabels[o.value]) o.textContent = countLabels[o.value];
   });
 
-  // Populate step 3: Municipal / Mandal / Panchayat / Secretariat
+  // Populate step 3: Municipal Corp / Municipality / Mandal / Gram Panchayat
   const selectedType = typeSel.value || "ALL";
   clearElement(localSel);
-  const distLevelOpt = makeEl("option", "", `-- District Level (${distJur.name}) --`);
+  const distLevelOpt = makeEl("option", "", `-- District Administration (${distJur.name}) --`);
   distLevelOpt.value = "";
   localSel.appendChild(distLevelOpt);
 
@@ -646,7 +793,8 @@ function syncManualJurisdictionCascade(stage = "init") {
 
   let hasLocalOptions = false;
   if (selectedType === "ALL") {
-    appendLocalGroup("Municipal Corporations / Municipalities (ULB)", byLevel.ULB);
+    appendLocalGroup("Municipal Corporations", byLevel.MUNICIPAL_CORPORATION);
+    appendLocalGroup("Municipalities & Nagar Panchayats", byLevel.MUNICIPALITY);
     appendLocalGroup("Mandals (Mandal Parishad)", byLevel.MANDAL);
     appendLocalGroup("Gram Panchayats", byLevel.GRAM_PANCHAYAT);
     hasLocalOptions = nonSecCount > 0;
@@ -769,7 +917,12 @@ async function loadReferenceData() {
         (j) => formatJurOptionLabel(j)
       );
       if (includeLocalLevels) {
-        const ulbs = jurisdictions.filter((j) => j.level === "ULB").sort((a, b) => a.name.localeCompare(b.name));
+        const corps = jurisdictions
+          .filter((j) => j.level === "MUNICIPAL_CORPORATION")
+          .sort((a, b) => a.name.localeCompare(b.name));
+        const muns = jurisdictions
+          .filter((j) => ["MUNICIPALITY", "ULB"].includes(j.level))
+          .sort((a, b) => a.name.localeCompare(b.name));
         const mandals = jurisdictions
           .filter((j) => j.level === "MANDAL")
           .sort((a, b) => a.name.localeCompare(b.name));
@@ -779,7 +932,8 @@ async function loadReferenceData() {
         const wards = jurisdictions
           .filter((j) => j.level === "WARD_SECRETARIAT")
           .sort((a, b) => a.name.localeCompare(b.name));
-        appendGroup(`Municipal Corporations / Municipalities (${ulbs.length})`, ulbs, (j) => j.name);
+        appendGroup(`Municipal Corporations (${corps.length})`, corps, (j) => j.name);
+        appendGroup(`Municipalities (${muns.length})`, muns, (j) => j.name);
         appendGroup(`Mandals (${mandals.length})`, mandals, (j) => j.name);
         appendGroup(`Gram Panchayats (${gps.length})`, gps, (j) => j.name);
         appendGroup(`Ward / Village Secretariats (${wards.length})`, wards, (j) => j.name);
@@ -791,8 +945,7 @@ async function loadReferenceData() {
     populateJurisdictionSelect(distSelect, "-- Auto-route via GPS (or choose District) --", false);
     syncManualJurisdictionCascade("init");
 
-    const uoJur = $("uo-jur");
-    populateJurisdictionSelect(uoJur, "-- Default / State --", true);
+    populateAdminJurisdictionDropdown();
 
     const analyticsDist = $("analytics-district-filter");
     if (analyticsDist) {
@@ -1396,10 +1549,12 @@ function renderAssignableStaffByRole() {
 
   const roleLabels = {
     "": "All Staff Roles",
+    GOVERNMENT_OFFICIAL: "Government Official (Assigned Complaints)",
     SECRETARIAT_OFFICER: "Secretariat Officer (Ward / Village)",
     DEPARTMENT_OFFICER: "Department Officer (Mandal / ULB)",
     DEPARTMENT_HEAD: "Department Head (District)",
     DISTRICT_COLLECTOR: "District Collector",
+    STATE_ADMIN: "State Admin (Statewide)",
     STATE_NODAL_OFFICER: "State Nodal Officer",
     SUPER_ADMIN: "Super Admin",
   };
@@ -1809,8 +1964,12 @@ async function loadSessions() {
 }
 
 function landingViewForRole(role) {
-  if (["SECRETARIAT_OFFICER", "DEPARTMENT_OFFICER"].includes(role)) return "operations";
-  if (["DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER"].includes(role)) return "analytics";
+  if (["GOVERNMENT_OFFICIAL", "SECRETARIAT_OFFICER", "DEPARTMENT_OFFICER"].includes(role)) {
+    return "operations";
+  }
+  if (["DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_ADMIN", "STATE_NODAL_OFFICER"].includes(role)) {
+    return "analytics";
+  }
   if (["AUDITOR", "SUPER_ADMIN"].includes(role)) return "admin";
   return "citizen";
 }
@@ -2674,6 +2833,9 @@ function wireEvents() {
   });
 
   $("btn-load-users").addEventListener("click", loadGovernanceUsers);
+  if ($("uo-jur-level")) {
+    $("uo-jur-level").addEventListener("change", populateAdminJurisdictionDropdown);
+  }
   $("btn-load-sla-policies").addEventListener("click", loadSlaPolicies);
 
   $("create-officer-form").addEventListener("submit", async (e) => {

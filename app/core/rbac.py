@@ -7,10 +7,12 @@ from enum import StrEnum
 
 class UserRole(StrEnum):
     CITIZEN = "CITIZEN"
+    GOVERNMENT_OFFICIAL = "GOVERNMENT_OFFICIAL"
     SECRETARIAT_OFFICER = "SECRETARIAT_OFFICER"
     DEPARTMENT_OFFICER = "DEPARTMENT_OFFICER"
     DEPARTMENT_HEAD = "DEPARTMENT_HEAD"
     DISTRICT_COLLECTOR = "DISTRICT_COLLECTOR"
+    STATE_ADMIN = "STATE_ADMIN"
     STATE_NODAL_OFFICER = "STATE_NODAL_OFFICER"
     AUDITOR = "AUDITOR"
     SUPER_ADMIN = "SUPER_ADMIN"
@@ -19,16 +21,19 @@ class UserRole(StrEnum):
 ADMIN_MFA_REQUIRED_ROLES: set[UserRole] = {
     UserRole.DEPARTMENT_HEAD,
     UserRole.DISTRICT_COLLECTOR,
+    UserRole.STATE_ADMIN,
     UserRole.STATE_NODAL_OFFICER,
     UserRole.AUDITOR,
     UserRole.SUPER_ADMIN,
 }
 
 OFFICIAL_ROLES: set[UserRole] = {
+    UserRole.GOVERNMENT_OFFICIAL,
     UserRole.SECRETARIAT_OFFICER,
     UserRole.DEPARTMENT_OFFICER,
     UserRole.DEPARTMENT_HEAD,
     UserRole.DISTRICT_COLLECTOR,
+    UserRole.STATE_ADMIN,
     UserRole.STATE_NODAL_OFFICER,
     UserRole.AUDITOR,
     UserRole.SUPER_ADMIN,
@@ -46,10 +51,12 @@ class GovernmentLevel(StrEnum):
 
 ROLE_GOVT_LEVEL: dict[UserRole, GovernmentLevel] = {
     UserRole.CITIZEN: GovernmentLevel.CITIZEN,
+    UserRole.GOVERNMENT_OFFICIAL: GovernmentLevel.MANDAL_ULB,
     UserRole.SECRETARIAT_OFFICER: GovernmentLevel.WARD_SECRETARIAT,
     UserRole.DEPARTMENT_OFFICER: GovernmentLevel.MANDAL_ULB,
     UserRole.DEPARTMENT_HEAD: GovernmentLevel.DISTRICT,
     UserRole.DISTRICT_COLLECTOR: GovernmentLevel.DISTRICT,
+    UserRole.STATE_ADMIN: GovernmentLevel.STATE,
     UserRole.STATE_NODAL_OFFICER: GovernmentLevel.STATE,
     UserRole.AUDITOR: GovernmentLevel.STATE,
     UserRole.SUPER_ADMIN: GovernmentLevel.PLATFORM_ADMIN,
@@ -66,13 +73,23 @@ GOVT_LEVEL_RANK: dict[GovernmentLevel, int] = {
 
 ROLE_MANAGEABLE_SUBORDINATE_ROLES: dict[UserRole, set[UserRole]] = {
     UserRole.SUPER_ADMIN: set(UserRole),
+    UserRole.STATE_ADMIN: {
+        UserRole.GOVERNMENT_OFFICIAL,
+        UserRole.SECRETARIAT_OFFICER,
+        UserRole.DEPARTMENT_OFFICER,
+        UserRole.DEPARTMENT_HEAD,
+        UserRole.DISTRICT_COLLECTOR,
+        UserRole.AUDITOR,
+    },
     UserRole.STATE_NODAL_OFFICER: {
+        UserRole.GOVERNMENT_OFFICIAL,
         UserRole.SECRETARIAT_OFFICER,
         UserRole.DEPARTMENT_OFFICER,
         UserRole.DEPARTMENT_HEAD,
         UserRole.DISTRICT_COLLECTOR,
     },
     UserRole.DISTRICT_COLLECTOR: {
+        UserRole.GOVERNMENT_OFFICIAL,
         UserRole.SECRETARIAT_OFFICER,
         UserRole.DEPARTMENT_OFFICER,
         UserRole.DEPARTMENT_HEAD,
@@ -124,6 +141,20 @@ ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
         Permission.COMPLAINT_APPEAL,
         Permission.EVIDENCE_UPLOAD,
         Permission.EVIDENCE_READ,
+        Permission.GIS_READ,
+        Permission.NOTIFICATION_READ,
+    },
+    UserRole.GOVERNMENT_OFFICIAL: {
+        Permission.COMPLAINT_CREATE,
+        Permission.COMPLAINT_READ_OWN,
+        Permission.COMPLAINT_READ_SCOPED,
+        Permission.COMPLAINT_UPDATE_STATUS,
+        Permission.COMPLAINT_ESCALATE,
+        Permission.COMPLAINT_RESOLVE,
+        Permission.COMPLAINT_APPEAL,
+        Permission.EVIDENCE_UPLOAD,
+        Permission.EVIDENCE_READ,
+        Permission.SLA_READ,
         Permission.GIS_READ,
         Permission.NOTIFICATION_READ,
     },
@@ -203,6 +234,35 @@ ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
         Permission.USER_READ_SCOPED,
         Permission.USER_MANAGE,
         Permission.NOTIFICATION_READ,
+    },
+    UserRole.STATE_ADMIN: {
+        Permission.COMPLAINT_CREATE,
+        Permission.COMPLAINT_READ_OWN,
+        Permission.COMPLAINT_READ_SCOPED,
+        Permission.COMPLAINT_ASSIGN,
+        Permission.COMPLAINT_REASSIGN,
+        Permission.COMPLAINT_UPDATE_STATUS,
+        Permission.COMPLAINT_ESCALATE,
+        Permission.COMPLAINT_RESOLVE,
+        Permission.COMPLAINT_APPEAL,
+        Permission.COMPLAINT_REVIEW_APPEAL,
+        Permission.COMPLAINT_TRANSFER_DEPARTMENT,
+        Permission.EVIDENCE_UPLOAD,
+        Permission.EVIDENCE_READ,
+        Permission.EVIDENCE_MANAGE_RETENTION,
+        Permission.SLA_READ,
+        Permission.SLA_MANAGE,
+        Permission.SLA_RUN_ESCALATION,
+        Permission.GIS_READ,
+        Permission.GIS_MANAGE,
+        Permission.ANALYTICS_READ,
+        Permission.ANALYTICS_EXPORT,
+        Permission.AUDIT_READ,
+        Permission.AUDIT_VERIFY,
+        Permission.USER_READ_SCOPED,
+        Permission.USER_MANAGE,
+        Permission.NOTIFICATION_READ,
+        Permission.DEPARTMENT_MANAGE,
     },
     UserRole.STATE_NODAL_OFFICER: {
         Permission.COMPLAINT_CREATE,

@@ -22,13 +22,23 @@ from app.services.audit_service import record_audit_event
 ROLE_ACCOUNT_SPECS: list[dict[str, Any]] = [
     {
         "role": UserRole.CITIZEN.value,
-        "label": "Citizen (Public)",
+        "label": "Citizen (Submit & Track)",
         "email": "citizen@civicpulse.ap.gov.in",
         "full_name": "Anitha Devi (Citizen)",
         "phone": "+919848010001",
         "designation": "Citizen Member",
         "department_code": None,
         "jurisdiction_code": None,
+    },
+    {
+        "role": UserRole.GOVERNMENT_OFFICIAL.value,
+        "label": "Government Official (Assigned)",
+        "email": "official.ntr@civicpulse.ap.gov.in",
+        "full_name": "Suresh Government Official",
+        "phone": "+919848010009",
+        "designation": "Assigned Grievance Officer",
+        "department_code": "MAUD",
+        "jurisdiction_code": "AP-NTR-VMC",
     },
     {
         "role": UserRole.SECRETARIAT_OFFICER.value,
@@ -69,6 +79,16 @@ ROLE_ACCOUNT_SPECS: list[dict[str, Any]] = [
         "designation": "District Collector & Magistrate",
         "department_code": None,
         "jurisdiction_code": "AP-NTR",
+    },
+    {
+        "role": UserRole.STATE_ADMIN.value,
+        "label": "State Admin (Statewide)",
+        "email": "stateadmin@civicpulse.ap.gov.in",
+        "full_name": "Srinivas State Admin IAS",
+        "phone": "+919848010010",
+        "designation": "State Grievance Administrator",
+        "department_code": None,
+        "jurisdiction_code": "AP",
     },
     {
         "role": UserRole.STATE_NODAL_OFFICER.value,

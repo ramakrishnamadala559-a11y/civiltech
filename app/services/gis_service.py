@@ -22,6 +22,8 @@ logger = logging.getLogger("civicpulse.gis")
 LEVEL_SPECIFICITY_ORDER: dict[str, int] = {
     JurisdictionLevel.WARD_SECRETARIAT.value: 6,
     JurisdictionLevel.GRAM_PANCHAYAT.value: 5,
+    JurisdictionLevel.MUNICIPAL_CORPORATION.value: 4,
+    JurisdictionLevel.MUNICIPALITY.value: 4,
     JurisdictionLevel.ULB.value: 4,
     JurisdictionLevel.MANDAL.value: 3,
     JurisdictionLevel.DISTRICT.value: 2,
@@ -99,6 +101,8 @@ def route_coordinates_to_jurisdiction(
             ORDER BY CASE level
                 WHEN 'WARD_SECRETARIAT' THEN 6
                 WHEN 'GRAM_PANCHAYAT' THEN 5
+                WHEN 'MUNICIPAL_CORPORATION' THEN 4
+                WHEN 'MUNICIPALITY' THEN 4
                 WHEN 'ULB' THEN 4
                 WHEN 'MANDAL' THEN 3
                 WHEN 'DISTRICT' THEN 2

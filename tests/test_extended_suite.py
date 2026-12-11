@@ -296,6 +296,12 @@ def test_photo_ai_duplicates_officer_score_automation_reports_and_feedback(
         lvl_res = client.get(f"/api/v1/jurisdictions?level={lvl}")
         assert lvl_res.status_code == 200
         assert len(lvl_res.json()) >= 28
+    mc_res = client.get("/api/v1/jurisdictions?level=MUNICIPAL_CORPORATION")
+    assert mc_res.status_code == 200
+    assert len(mc_res.json()) >= 16
+    mun_res = client.get("/api/v1/jurisdictions?level=MUNICIPALITY")
+    assert mun_res.status_code == 200
+    assert len(mun_res.json()) >= 50
 
     # Frontend DOM & script checks
     html = client.get("/").text

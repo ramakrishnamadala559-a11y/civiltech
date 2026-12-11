@@ -277,6 +277,7 @@ def get_access_profile(
         ]
         scoped_count = len(get_descendant_jurisdiction_ids(db, user.jurisdiction_id))
     elif role_enum in {
+        UserRole.STATE_ADMIN,
         UserRole.STATE_NODAL_OFFICER,
         UserRole.AUDITOR,
         UserRole.SUPER_ADMIN,

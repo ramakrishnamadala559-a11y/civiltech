@@ -37,11 +37,15 @@ def list_users(
         if not current_user.department_id:
             return []
         q = q.where(User.department_id == current_user.department_id)
-    elif current_user.role == UserRole.DISTRICT_COLLECTOR.value:
-        if not current_user.jurisdiction_id:
+    elif current_user.role != UserRole.SUPER_ADMIN.value:
+        if (
+            current_user.role == UserRole.DISTRICT_COLLECTOR.value
+            and not current_user.jurisdiction_id
+        ):
             return []
-        allowed_jurs = get_descendant_jurisdiction_ids(db, current_user.jurisdiction_id)
-        q = q.where(User.jurisdiction_id.in_(allowed_jurs))
+        if current_user.jurisdiction_id:
+            allowed_jurs = get_descendant_jurisdiction_ids(db, current_user.jurisdiction_id)
+            q = q.where(User.jurisdiction_id.in_(allowed_jurs))
 
     users = db.execute(q).scalars().all()
     return [UserOut.model_validate(u) for u in users]
@@ -132,23 +136,27 @@ def update_user_admin(
             ),
         )
 
-    if current_user.role == UserRole.DISTRICT_COLLECTOR.value:
-        if not current_user.jurisdiction_id:
+    if current_user.role != UserRole.SUPER_ADMIN.value:
+        if (
+            current_user.role == UserRole.DISTRICT_COLLECTOR.value
+            and not current_user.jurisdiction_id
+        ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="District Collector requires an assigned jurisdiction",
             )
-        allowed_jurs = get_descendant_jurisdiction_ids(db, current_user.jurisdiction_id)
-        if target.jurisdiction_id not in allowed_jurs:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Cannot modify user outside your district jurisdiction",
-            )
-        if payload.jurisdiction_id is not None and payload.jurisdiction_id not in allowed_jurs:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Cannot move user outside your district jurisdiction",
-            )
+        if current_user.jurisdiction_id:
+            allowed_jurs = get_descendant_jurisdiction_ids(db, current_user.jurisdiction_id)
+            if target.jurisdiction_id not in allowed_jurs:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Cannot modify user outside your jurisdiction",
+                )
+            if payload.jurisdiction_id is not None and payload.jurisdiction_id not in allowed_jurs:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Cannot move user outside your jurisdiction",
+                )
 
     if payload.is_active is not None:
         target.is_active = payload.is_active

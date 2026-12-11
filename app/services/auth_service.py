@@ -121,22 +121,23 @@ def create_official_user(
         )
 
     jurisdiction_id = payload.jurisdiction_id
-    if actor.role == UserRole.DISTRICT_COLLECTOR.value:
+    if actor.role != UserRole.SUPER_ADMIN.value:
         from app.services.gis_service import get_descendant_jurisdiction_ids
 
-        if not actor.jurisdiction_id:
+        if actor.role == UserRole.DISTRICT_COLLECTOR.value and not actor.jurisdiction_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="District Collector requires an assigned district jurisdiction",
             )
-        allowed_jurs = get_descendant_jurisdiction_ids(db, actor.jurisdiction_id)
-        if jurisdiction_id is None:
-            jurisdiction_id = actor.jurisdiction_id
-        elif jurisdiction_id not in allowed_jurs:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="District Collector cannot provision officers outside their district",
-            )
+        if actor.jurisdiction_id:
+            allowed_jurs = get_descendant_jurisdiction_ids(db, actor.jurisdiction_id)
+            if jurisdiction_id is None:
+                jurisdiction_id = actor.jurisdiction_id
+            elif jurisdiction_id not in allowed_jurs:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Administrator cannot assign officers outside their jurisdiction",
+                )
 
     existing = db.execute(
         select(User).where(User.email == payload.email.lower())

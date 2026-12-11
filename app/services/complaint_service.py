@@ -192,11 +192,15 @@ def scope_complaints_query(db: Session, query: Select, user: User) -> Select:
         return query.where(Complaint.citizen_id == user.id)
 
     if role in {
+        UserRole.STATE_ADMIN.value,
         UserRole.STATE_NODAL_OFFICER.value,
         UserRole.AUDITOR.value,
         UserRole.SUPER_ADMIN.value,
     }:
         return query
+
+    if role == UserRole.GOVERNMENT_OFFICIAL.value:
+        return query.where(Complaint.assigned_officer_id == user.id)
 
     if role == UserRole.DISTRICT_COLLECTOR.value:
         if not user.jurisdiction_id:
@@ -237,11 +241,20 @@ def assert_complaint_access(db: Session, complaint: Complaint, user: User) -> No
         return
     role = user.role
     if role in {
+        UserRole.STATE_ADMIN.value,
         UserRole.STATE_NODAL_OFFICER.value,
         UserRole.AUDITOR.value,
         UserRole.SUPER_ADMIN.value,
     }:
         return
+
+    if role == UserRole.GOVERNMENT_OFFICIAL.value:
+        if complaint.assigned_officer_id == user.id:
+            return
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: Government Official may only access assigned complaints",
+        )
 
     if role == UserRole.CITIZEN.value:
         if complaint.citizen_id != user.id:
@@ -319,7 +332,8 @@ def _auto_select_officer(
 ) -> User | None:
     if jurisdiction_id is None:
         return None
-    for jur in get_jurisdiction_ancestors(db, jurisdiction_id):
+    ancestors = get_jurisdiction_ancestors(db, jurisdiction_id)
+    for jur in ancestors:
         dept_officer = db.execute(
             select(User)
             .where(
@@ -332,6 +346,20 @@ def _auto_select_officer(
         ).scalar_one_or_none()
         if dept_officer:
             return dept_officer
+
+    for jur in ancestors:
+        govt_official = db.execute(
+            select(User)
+            .where(
+                User.is_active.is_(True),
+                User.role == UserRole.GOVERNMENT_OFFICIAL.value,
+                User.department_id == department_id,
+                User.jurisdiction_id == jur.id,
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+        if govt_official:
+            return govt_official
 
         sec_officer = db.execute(
             select(User)

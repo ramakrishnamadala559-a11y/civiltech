@@ -125,10 +125,11 @@
                 <label for="c-jur-district">1. District / State
                   <select id="c-jur-district"></select>
                 </label>
-                <label for="c-jur-type">2. Municipal / Mandal / Panchayat Type
+                <label for="c-jur-type">2. Body Type (Corp / Municipality / Mandal / Panchayat)
                   <select id="c-jur-type">
                     <option value="ALL">All Local Bodies</option>
-                    <option value="ULB">Municipal Corp / Municipality (ULB)</option>
+                    <option value="MUNICIPAL_CORPORATION">Municipal Corporation</option>
+                    <option value="MUNICIPALITY">Municipality</option>
                     <option value="MANDAL">Mandal Parishad</option>
                     <option value="GRAM_PANCHAYAT">Gram Panchayat</option>
                     <option value="WARD_SECRETARIAT">Ward / Village Secretariat</option>
@@ -274,8 +275,9 @@
           <div class="inline-actions">
             <select id="map-level-filter" aria-label="Filter boundary layer">
               <option value="ALL">All Boundary Layers</option>
-              <option value="DISTRICT">Districts</option>
-              <option value="ULB">ULBs &amp; Corporations</option>
+              <option value="DISTRICT">District Administrations</option>
+              <option value="MUNICIPAL_CORPORATION">Municipal Corporations</option>
+              <option value="MUNICIPALITY">Municipalities</option>
               <option value="MANDAL">Mandals</option>
               <option value="GRAM_PANCHAYAT">Gram Panchayats</option>
               <option value="WARD_SECRETARIAT">Ward Secretariats</option>
@@ -460,10 +462,12 @@
               <label for="ops-assign-role">1. Select Staff Role
                 <select id="ops-assign-role">
                   <option value="">All Staff Roles</option>
+                  <option value="GOVERNMENT_OFFICIAL">Government Official (Assigned Complaints)</option>
                   <option value="SECRETARIAT_OFFICER">Secretariat Officer (Ward / Village)</option>
                   <option value="DEPARTMENT_OFFICER">Department Officer (Mandal / ULB)</option>
                   <option value="DEPARTMENT_HEAD">Department Head (District)</option>
                   <option value="DISTRICT_COLLECTOR">District Collector</option>
+                  <option value="STATE_ADMIN">State Admin (Statewide)</option>
                   <option value="STATE_NODAL_OFFICER">State Nodal Officer</option>
                   <option value="SUPER_ADMIN">Super Admin</option>
                 </select>
@@ -645,7 +649,7 @@
           </div>
           <div id="govt-users-list" class="list-stack"></div>
           <form id="create-officer-form" class="stack-form top-gap hidden">
-            <h3>Provision Subordinate Official</h3>
+            <h3>Provision Official &amp; Assign Jurisdiction Access</h3>
             <label for="uo-name">Full Name *
               <input id="uo-name" type="text" required minlength="2" />
             </label>
@@ -655,13 +659,25 @@
             <label for="uo-phone">Phone (optional)
               <input id="uo-phone" type="tel" pattern="^\+?[0-9]{10,15}$" placeholder="+919800001111" />
             </label>
-            <label for="uo-role">Target Government Role *
+            <label for="uo-role">Target Role &amp; Permission Level *
               <select id="uo-role" required></select>
             </label>
             <label for="uo-dept">Department (for Dept Roles)
               <select id="uo-dept"></select>
             </label>
-            <label for="uo-jur">Assigned Jurisdiction
+            <label for="uo-jur-level">Jurisdiction Type (District / Corp / Municipality / Panchayat)
+              <select id="uo-jur-level">
+                <option value="ALL">All Scoped Jurisdictions</option>
+                <option value="DISTRICT">District Administration</option>
+                <option value="MUNICIPAL_CORPORATION">Municipal Corporation</option>
+                <option value="MUNICIPALITY">Municipality</option>
+                <option value="GRAM_PANCHAYAT">Gram Panchayat</option>
+                <option value="MANDAL">Mandal Parishad</option>
+                <option value="WARD_SECRETARIAT">Ward / Village Secretariat</option>
+                <option value="STATE">State Level</option>
+              </select>
+            </label>
+            <label for="uo-jur">Assign Specific Jurisdiction
               <select id="uo-jur"></select>
             </label>
             <label for="uo-password">Initial Strong Password (min 12 chars) *
@@ -754,14 +770,16 @@
             <label for="l-role">Login Role (Optional Role Check / Quick Fill)
               <select id="l-role">
                 <option value="">-- Any Role (Auto-detect) --</option>
-                <option value="CITIZEN">Citizen</option>
+                <option value="CITIZEN">Citizen (Submit &amp; Track)</option>
+                <option value="GOVERNMENT_OFFICIAL">Government Official (Assigned Complaints)</option>
                 <option value="SECRETARIAT_OFFICER">Secretariat Officer (Ward / Village)</option>
                 <option value="DEPARTMENT_OFFICER">Department Officer (Mandal / ULB)</option>
                 <option value="DEPARTMENT_HEAD">Department Head (District)</option>
                 <option value="DISTRICT_COLLECTOR">District Collector</option>
+                <option value="STATE_ADMIN">State Admin (Statewide Monitoring)</option>
                 <option value="STATE_NODAL_OFFICER">State Nodal Officer</option>
                 <option value="AUDITOR">Auditor</option>
-                <option value="SUPER_ADMIN">Super Admin</option>
+                <option value="SUPER_ADMIN">Super Admin (Full Platform)</option>
               </select>
             </label>
             <label for="l-email">Email *

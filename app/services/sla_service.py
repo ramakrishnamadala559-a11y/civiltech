@@ -111,9 +111,11 @@ def _find_escalation_target_officer(
     tier_roles = {
         1: [UserRole.DEPARTMENT_HEAD.value],
         2: [UserRole.DISTRICT_COLLECTOR.value],
-        3: [UserRole.STATE_NODAL_OFFICER.value],
+        3: [UserRole.STATE_ADMIN.value, UserRole.STATE_NODAL_OFFICER.value],
     }
-    roles = tier_roles.get(target_level, [UserRole.STATE_NODAL_OFFICER.value])
+    roles = tier_roles.get(
+        target_level, [UserRole.STATE_ADMIN.value, UserRole.STATE_NODAL_OFFICER.value]
+    )
 
     ancestor_ids: list[uuid.UUID] = []
     if complaint.jurisdiction_id:

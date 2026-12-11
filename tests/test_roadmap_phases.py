@@ -518,9 +518,9 @@ def test_role_based_login_credentials_and_dev_presets(
     )
     from app.core.config import get_settings
 
-    # 1. Seed all 8 roles idempotently
+    # 1. Seed all UserRole roles idempotently
     seeded1 = seed_role_accounts(db_session)
-    assert len(seeded1) == 8
+    assert len(seeded1) == len(UserRole)
     assert {r["role"] for r in seeded1} == {r.value for r in UserRole}
     seeded2 = seed_role_accounts(db_session)
     assert all(r["status"] == "existing" for r in seeded2)
@@ -557,7 +557,7 @@ def test_role_based_login_credentials_and_dev_presets(
     monkeypatch.setattr(settings, "app_env", "development")
     dev_presets = client.get("/api/v1/auth/role-credentials")
     assert dev_presets.status_code == 200
-    assert len(dev_presets.json()) == 8
+    assert len(dev_presets.json()) == len(UserRole)
     assert {r["role"] for r in dev_presets.json()} == {r.value for r in UserRole}
 
     monkeypatch.setattr(settings, "app_env", "production")
@@ -573,3 +573,184 @@ def test_role_based_login_credentials_and_dev_presets(
     assert "loadRoleCredentials" in js
     assert "fillLoginForRole" in js
     assert "landingViewForRole" in js
+
+
+def test_admin_body_tiers_jurisdiction_access_assignment_and_separate_roles(
+    client: TestClient, db_session: Session
+) -> None:
+    # 1. Verify separate administrative body levels
+    for lvl in ("DISTRICT", "MUNICIPAL_CORPORATION", "MUNICIPALITY", "GRAM_PANCHAYAT"):
+        res = client.get(f"/api/v1/jurisdictions?level={lvl}")
+        assert res.status_code == 200
+        assert len(res.json()) >= 16
+
+    vmc = db_session.execute(
+        select(Jurisdiction).where(Jurisdiction.code == "AP-NTR-VMC")
+    ).scalar_one()
+    gnt_mun = db_session.execute(
+        select(Jurisdiction).where(Jurisdiction.code == "AP-GNT-TNL")
+    ).scalar_one()
+    ntr_gp = db_session.execute(
+        select(Jurisdiction).where(Jurisdiction.code == "AP-NTR-GP1")
+    ).scalar_one()
+
+    create_user(
+        db_session,
+        email="cit.roles@ap.gov.in",
+        role=UserRole.CITIZEN,
+        phone="+919844110001",
+    )
+    gov_off = create_user(
+        db_session,
+        email="govt.official@ap.gov.in",
+        role=UserRole.GOVERNMENT_OFFICIAL,
+        jurisdiction_code="AP-NTR",
+        phone="+919844110002",
+    )
+    create_user(
+        db_session,
+        email="dept.head.rb@ap.gov.in",
+        role=UserRole.DEPARTMENT_HEAD,
+        department_code="RB",
+        jurisdiction_code="AP-NTR",
+        phone="+919844110003",
+    )
+    create_user(
+        db_session,
+        email="col.ntr.adm@ap.gov.in",
+        role=UserRole.DISTRICT_COLLECTOR,
+        jurisdiction_code="AP-NTR",
+        phone="+919844110004",
+    )
+    create_user(
+        db_session,
+        email="state.adm@ap.gov.in",
+        role=UserRole.STATE_ADMIN,
+        jurisdiction_code="AP",
+        phone="+919844110005",
+    )
+    create_user(
+        db_session,
+        email="super.adm@ap.gov.in",
+        role=UserRole.SUPER_ADMIN,
+        jurisdiction_code="AP",
+        phone="+919844110006",
+    )
+
+    h_cit = auth_headers(client, "cit.roles@ap.gov.in")
+    h_gov = auth_headers(client, "govt.official@ap.gov.in")
+    h_head = auth_headers(client, "dept.head.rb@ap.gov.in")
+    h_col = auth_headers(client, "col.ntr.adm@ap.gov.in")
+    h_state = auth_headers(client, "state.adm@ap.gov.in")
+    h_super = auth_headers(client, "super.adm@ap.gov.in")
+
+    # 2. Citizen submits road complaint in NTR (Vijayawada MC)
+    road_cat = get_category(db_session, "ROADS_POTHOLES")
+    c_res = client.post(
+        "/api/v1/complaints",
+        headers=h_cit,
+        json={
+            "title": "Main road drainage & pothole near VMC office",
+            "description": "Road damaged and flooded in Vijayawada Municipal Corporation.",
+            "category_id": str(road_cat.id),
+            "jurisdiction_id": str(vmc.id),
+        },
+    )
+    assert c_res.status_code == 201
+    cid = c_res.json()["complaint"]["id"]
+
+    # GOVERNMENT_OFFICIAL cannot view/manage unassigned complaint -> 403 & empty queue
+    assert client.get(f"/api/v1/complaints/{cid}", headers=h_gov).status_code == 403
+    assert len(client.get("/api/v1/complaints", headers=h_gov).json()) == 0
+
+    # DEPARTMENT_HEAD monitors department complaints; DISTRICT_COLLECTOR monitors district-wide
+    assert client.get(f"/api/v1/complaints/{cid}", headers=h_head).status_code == 200
+    assert client.get(f"/api/v1/complaints/{cid}", headers=h_col).status_code == 200
+
+    # Assign complaint to GOVERNMENT_OFFICIAL -> now GOVERNMENT_OFFICIAL can view & manage it
+    assign_res = client.post(
+        f"/api/v1/complaints/{cid}/assign",
+        headers=h_col,
+        json={"officer_id": str(gov_off.id), "reason": "Assigned to field Govt Official"},
+    )
+    assert assign_res.status_code == 200
+    assert client.get(f"/api/v1/complaints/{cid}", headers=h_gov).status_code == 200
+    assert (
+        client.patch(
+            f"/api/v1/complaints/{cid}/status",
+            headers=h_gov,
+            json={"status": "IN_PROGRESS", "remarks": "Work started on site"},
+        ).status_code
+        == 200
+    )
+
+    # 3. District Collector assigns jurisdiction access ONLY inside NTR
+    # (VMC / GP allowed; Guntur blocked)
+    ok_assign = client.post(
+        "/api/v1/users/officials",
+        headers=h_col,
+        json={
+            "email": "gp.ntr.official@ap.gov.in",
+            "full_name": "Gram Panchayat Officer",
+            "password": "StrongPass@2026!",
+            "role": "GOVERNMENT_OFFICIAL",
+            "jurisdiction_id": str(ntr_gp.id),
+        },
+    )
+    assert ok_assign.status_code == 201
+    gp_user_id = ok_assign.json()["id"]
+
+    # Reassign user inside collector's jurisdiction (AP-NTR-GP1 -> AP-NTR-VMC Municipal Corp)
+    ok_move = client.patch(
+        f"/api/v1/users/{gp_user_id}",
+        headers=h_col,
+        json={"jurisdiction_id": str(vmc.id)},
+    )
+    assert ok_move.status_code == 200
+    assert ok_move.json()["jurisdiction_id"] == str(vmc.id)
+
+    # Blocked from moving user outside district into Guntur Municipality (Tenali)
+    bad_move = client.patch(
+        f"/api/v1/users/{gp_user_id}",
+        headers=h_col,
+        json={"jurisdiction_id": str(gnt_mun.id)},
+    )
+    assert bad_move.status_code == 403
+
+    # STATE_ADMIN monitors statewide analytics & cannot provision SUPER_ADMIN; SUPER_ADMIN can
+    assert client.get("/api/v1/analytics/advanced", headers=h_state).status_code == 200
+    assert (
+        client.post(
+            "/api/v1/users/officials",
+            headers=h_state,
+            json={
+                "email": "blocked.sa@ap.gov.in",
+                "full_name": "Blocked SA",
+                "password": "StrongPass@2026!",
+                "role": "SUPER_ADMIN",
+            },
+        ).status_code
+        == 403
+    )
+    ok_sa = client.post(
+        "/api/v1/users/officials",
+        headers=h_super,
+        json={
+            "email": "new.stateadmin@ap.gov.in",
+            "full_name": "Second State Admin",
+            "password": "StrongPass@2026!",
+            "role": "STATE_ADMIN",
+        },
+    )
+    assert ok_sa.status_code == 201
+
+    # UI verification for body types, jurisdiction-based access assignment & roles
+    html = client.get("/").text
+    assert "uo-jur-level" in html
+    assert "MUNICIPAL_CORPORATION" in html
+    assert "MUNICIPALITY" in html
+    assert "GRAM_PANCHAYAT" in html
+    js = client.get("/static/app.js").text
+    assert "populateAdminJurisdictionDropdown" in js
+    assert "GOVERNMENT_OFFICIAL" in js
+    assert "STATE_ADMIN" in js
