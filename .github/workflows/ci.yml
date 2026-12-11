@@ -1,0 +1,76 @@
+name: CivicPulse AI CI/CD
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-security:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4-alpine
+        env:
+          POSTGRES_DB: civicpulse_test
+          POSTGRES_USER: civicpulse
+          POSTGRES_PASSWORD: test_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U civicpulse -d civicpulse_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install system & Python dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y libmagic1
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Lint with Ruff
+        run: ruff check app tests
+
+      - name: Static Security Scan with Bandit
+        run: bandit -r app -c pyproject.toml
+
+      - name: Dependency Vulnerability Audit
+        run: pip-audit -r requirements.txt
+
+      - name: Run Alembic Migrations on PostGIS
+        env:
+          DATABASE_URL: postgresql+psycopg://civicpulse:test_ci_password@localhost:5432/civicpulse_test
+        run: alembic upgrade head
+
+      - name: Run Pytest Suite with Coverage
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+psycopg://civicpulse:test_ci_password@localhost:5432/civicpulse_test
+          JWT_SECRET_KEY: ci-test-jwt-secret-key-at-least-32-characters
+          HMAC_SECRET_KEY: ci-test-hmac-secret-key-at-least-32-characters
+        run: pytest --cov=app --cov-report=term-missing
+
+  container-scan:
+    needs: test-and-security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Production Container
+        run: docker build -f deploy/Dockerfile -t civicpulse-ai:ci .
+      - name: Run Trivy Vulnerability Scanner
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: civicpulse-ai:ci
+          format: table
+          exit-code: "1"
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true

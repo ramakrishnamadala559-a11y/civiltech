@@ -1,0 +1,100 @@
+"""User and officer administration endpoints with RBAC and jurisdiction scoping."""
+
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_client_ip, require_permission
+from app.core.rbac import Permission, UserRole
+from app.db.models.user import RefreshToken, User, UserSession
+from app.db.session import get_db
+from app.schemas.auth import OfficerCreateRequest, UserOut, UserUpdateAdminRequest
+from app.services.audit_service import record_audit_event
+from app.services.auth_service import create_official_user
+from app.services.gis_service import get_descendant_jurisdiction_ids
+
+router = APIRouter(prefix="/users", tags=["Users & Officers"])
+
+
+@router.get("", response_model=list[UserOut])
+def list_users(
+    role: UserRole | None = None,
+    department_id: uuid.UUID | None = None,
+    current_user: User = Depends(require_permission(Permission.USER_READ_SCOPED)),
+    db: Session = Depends(get_db),
+) -> list[UserOut]:
+    q = select(User).order_by(User.created_at.desc())
+    if role is not None:
+        q = q.where(User.role == role.value)
+    if department_id is not None:
+        q = q.where(User.department_id == department_id)
+
+    if current_user.role == UserRole.DEPARTMENT_HEAD.value:
+        q = q.where(User.department_id == current_user.department_id)
+    elif current_user.role == UserRole.DISTRICT_COLLECTOR.value and current_user.jurisdiction_id:
+        allowed_jurs = get_descendant_jurisdiction_ids(db, current_user.jurisdiction_id)
+        q = q.where(User.jurisdiction_id.in_(allowed_jurs))
+
+    users = db.execute(q).scalars().all()
+    return [UserOut.model_validate(u) for u in users]
+
+
+@router.post("/officials", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+def create_official(
+    request: Request,
+    payload: OfficerCreateRequest,
+    current_user: User = Depends(require_permission(Permission.USER_MANAGE)),
+    db: Session = Depends(get_db),
+) -> UserOut:
+    user = create_official_user(db, payload, actor=current_user, ip_address=get_client_ip(request))
+    return UserOut.model_validate(user)
+
+
+@router.patch("/{user_id}", response_model=UserOut)
+def update_user_admin(
+    user_id: uuid.UUID,
+    payload: UserUpdateAdminRequest,
+    current_user: User = Depends(require_permission(Permission.USER_MANAGE)),
+    db: Session = Depends(get_db),
+) -> UserOut:
+    target = db.get(User, user_id)
+    if not target:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    if payload.is_active is not None:
+        target.is_active = payload.is_active
+        if not payload.is_active:
+            # Revoke sessions immediately when deactivating
+            for s in db.execute(
+                select(UserSession).where(UserSession.user_id == target.id)
+            ).scalars():
+                s.is_revoked = True
+            for t in db.execute(
+                select(RefreshToken).where(RefreshToken.user_id == target.id)
+            ).scalars():
+                t.is_revoked = True
+    if payload.role is not None:
+        target.role = payload.role.value
+    if payload.department_id is not None:
+        target.department_id = payload.department_id
+    if payload.jurisdiction_id is not None:
+        target.jurisdiction_id = payload.jurisdiction_id
+    if payload.designation is not None:
+        target.designation = payload.designation
+
+    record_audit_event(
+        db,
+        actor_id=current_user.id,
+        actor_role=current_user.role,
+        action="USER_UPDATED_BY_ADMIN",
+        resource_type="user",
+        resource_id=str(target.id),
+        details=payload.model_dump(exclude_none=True),
+    )
+    db.commit()
+    db.refresh(target)
+    return UserOut.model_validate(target)

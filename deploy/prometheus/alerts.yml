@@ -1,0 +1,17 @@
+groups:
+  - name: civicpulse_alerts
+    rules:
+      - alert: CivicPulseHigh5xxErrorRate
+        expr: sum(rate(civicpulse_http_requests_total{status=~"5.."}[5m])) > 0.5
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CivicPulse AI high HTTP 5xx error rate"
+      - alert: CivicPulseOverdueBacklogHigh
+        expr: civicpulse_overdue_complaints > 100
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Overdue grievances exceeded threshold (100)"

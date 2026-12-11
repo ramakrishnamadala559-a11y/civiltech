@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CivicPulse AI — Andhra Pradesh Citizen Grievance Platform</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+
+  <header class="site-header" role="banner">
+    <div class="container header-inner">
+      <div class="brand">
+        <span class="brand-badge" aria-hidden="true">AP</span>
+        <div>
+          <h1 class="brand-title" data-i18n="appTitle">CivicPulse AI</h1>
+          <p class="brand-subtitle" data-i18n="appSubtitle">Andhra Pradesh Citizen Grievance Redressal Portal</p>
+        </div>
+      </div>
+
+      <nav class="top-nav" aria-label="Primary navigation">
+        <button type="button" class="nav-btn active" data-view="citizen" id="nav-citizen">Citizen Portal</button>
+        <button type="button" class="nav-btn" data-view="track" id="nav-track">Track Grievance</button>
+        <button type="button" class="nav-btn hidden" data-view="operations" id="nav-operations">Officer &amp; Dept Queue</button>
+        <button type="button" class="nav-btn hidden" data-view="analytics" id="nav-analytics">District &amp; State Analytics</button>
+        <button type="button" class="nav-btn hidden" data-view="admin" id="nav-admin">Admin, GIS &amp; Audit</button>
+        <button type="button" class="nav-btn" data-view="auth" id="nav-auth">Sign In / Security</button>
+        <select id="lang-select" aria-label="Language selector" class="lang-select">
+          <option value="en">English</option>
+          <option value="te">తెలుగు</option>
+        </select>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content" class="container main-content" tabindex="-1">
+    <div id="status-banner" class="status-banner hidden" role="status" aria-live="polite"></div>
+    <div id="session-bar" class="session-bar hidden">
+      <span id="session-user-info"></span>
+      <div class="session-actions">
+        <button type="button" id="btn-refresh-notifications" class="btn btn-secondary btn-sm">
+          Notifications (<span id="unread-notif-count">0</span>)
+        </button>
+        <button type="button" id="btn-logout" class="btn btn-danger btn-sm">Sign Out</button>
+      </div>
+    </div>
+
+    <!-- VIEW 1: CITIZEN PORTAL -->
+    <section id="view-citizen" class="view-section" aria-labelledby="heading-citizen">
+      <div class="grid-2">
+        <article class="card">
+          <h2 id="heading-citizen" data-i18n="submitHeading">Submit a Citizen Grievance</h2>
+          <p class="muted">Geotagged grievances are automatically routed via GIS to your Andhra Pradesh district/ULB and department.</p>
+          <form id="complaint-form" class="stack-form">
+            <label for="c-category">Grievance Category *
+              <select id="c-category" required></select>
+            </label>
+            <label for="c-priority">Urgency Priority
+              <select id="c-priority">
+                <option value="">Use Category Default</option>
+                <option value="LOW">Low</option>
+                <option value="MEDIUM">Medium</option>
+                <option value="HIGH">High</option>
+                <option value="CRITICAL">Critical</option>
+              </select>
+            </label>
+            <label for="c-title">Subject / Title *
+              <input id="c-title" type="text" required minlength="5" maxlength="200" placeholder="e.g., Drinking water pipeline leak near Ward 14" />
+            </label>
+            <label for="c-desc">Detailed Description *
+              <textarea id="c-desc" rows="4" required minlength="15" maxlength="5000" placeholder="Describe the issue, landmark, and duration..."></textarea>
+            </label>
+            <div class="grid-2-compact">
+              <label for="c-lat">Latitude (optional)
+                <input id="c-lat" type="number" step="any" min="-90" max="90" placeholder="16.5062" />
+              </label>
+              <label for="c-lon">Longitude (optional)
+                <input id="c-lon" type="number" step="any" min="-180" max="180" placeholder="80.6480" />
+              </label>
+            </div>
+            <div class="inline-actions">
+              <button type="button" id="btn-detect-gps" class="btn btn-secondary btn-sm">Use Device GPS</button>
+              <button type="button" id="btn-gis-preview" class="btn btn-secondary btn-sm">Check GIS Jurisdiction</button>
+            </div>
+            <p id="gis-preview-result" class="muted small" aria-live="polite"></p>
+            <label for="c-jurisdiction">Or Select Jurisdiction Manually
+              <select id="c-jurisdiction"></select>
+            </label>
+            <label for="c-address">Address / Landmark
+              <input id="c-address" type="text" maxlength="500" placeholder="Street, Ward / Village Secretariat" />
+            </label>
+            <div id="guest-contact-fields" class="stack-form">
+              <label for="c-name">Your Full Name *
+                <input id="c-name" type="text" maxlength="150" placeholder="Citizen name" />
+              </label>
+              <label for="c-phone">Mobile Number (for OTP tracking) *
+                <input id="c-phone" type="tel" pattern="^\+?[0-9]{10,15}$" placeholder="+919876543210" />
+              </label>
+              <label for="c-email">Email (optional)
+                <input id="c-email" type="email" placeholder="citizen@example.com" />
+              </label>
+            </div>
+            <label class="checkbox-row" for="c-anon">
+              <input id="c-anon" type="checkbox" />
+              <span>Keep my name private on public/officer displays</span>
+            </label>
+            <button type="submit" class="btn btn-primary">Submit Grievance</button>
+          </form>
+          <div id="complaint-receipt" class="receipt-box hidden" role="region" aria-label="Submission Receipt"></div>
+        </article>
+
+        <article class="card">
+          <h2>My Submitted Grievances &amp; Notifications</h2>
+          <p class="muted">Sign in to view your full grievance history, upload evidence, file appeals, and submit resolution feedback.</p>
+          <div id="citizen-complaints-list" class="list-stack"></div>
+          <h3>In-App Notifications</h3>
+          <div id="notifications-list" class="list-stack"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- VIEW 2: PUBLIC SECURE TRACKING -->
+    <section id="view-track" class="view-section hidden" aria-labelledby="heading-track">
+      <div class="grid-2">
+        <article class="card">
+          <h2 id="heading-track">Track via Verified OTP</h2>
+          <form id="track-otp-req-form" class="stack-form">
+            <label for="t-otp-number">Tracking Number *
+              <input id="t-otp-number" type="text" required placeholder="AP-CP-2026-XXXXXX" />
+            </label>
+            <label for="t-otp-last4">Last 4 digits of registered phone *
+              <input id="t-otp-last4" type="text" maxlength="4" pattern="[0-9]{4}" required placeholder="3210" />
+            </label>
+            <button type="submit" class="btn btn-secondary">Request Tracking OTP</button>
+          </form>
+          <form id="track-otp-verify-form" class="stack-form top-gap">
+            <label for="t-otp-code">Enter 6-Digit OTP *
+              <input id="t-otp-code" type="text" maxlength="6" pattern="[0-9]{6}" required placeholder="123456" />
+            </label>
+            <button type="submit" class="btn btn-primary">Verify OTP &amp; View Status</button>
+          </form>
+        </article>
+
+        <article class="card">
+          <h2>Track via Secure Claim Token</h2>
+          <form id="track-claim-form" class="stack-form">
+            <label for="t-claim-number">Tracking Number *
+              <input id="t-claim-number" type="text" required placeholder="AP-CP-2026-XXXXXX" />
+            </label>
+            <label for="t-claim-token">Claim Token *
+              <input id="t-claim-token" type="password" required placeholder="Paste secure claim token" />
+            </label>
+            <button type="submit" class="btn btn-primary">Verify Claim Token</button>
+          </form>
+          <div id="tracking-result" class="receipt-box hidden" aria-live="polite"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- VIEW 3: OFFICER / DEPT HEAD OPERATIONS -->
+    <section id="view-operations" class="view-section hidden" aria-labelledby="heading-ops">
+      <article class="card">
+        <div class="card-header-row">
+          <h2 id="heading-ops">Officer &amp; Department Queue</h2>
+          <div class="inline-actions">
+            <select id="ops-filter-status" aria-label="Filter by status">
+              <option value="">All Statuses</option>
+              <option value="SUBMITTED">Submitted</option>
+              <option value="ASSIGNED">Assigned</option>
+              <option value="IN_PROGRESS">In Progress</option>
+              <option value="ESCALATED">Escalated</option>
+              <option value="RESOLVED">Resolved</option>
+              <option value="REOPENED">Reopened</option>
+            </select>
+            <button type="button" id="btn-load-ops-queue" class="btn btn-primary btn-sm">Refresh Queue</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" aria-label="Scoped grievance queue">
+            <thead>
+              <tr>
+                <th>Tracking #</th>
+                <th>Title</th>
+                <th>Department</th>
+                <th>Jurisdiction</th>
+                <th>Priority</th>
+                <th>Status</th>
+                <th>SLA Due</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="ops-queue-tbody"></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article id="ops-detail-panel" class="card hidden top-gap">
+        <h3>Grievance Action Panel: <span id="ops-selected-tracking"></span></h3>
+        <div class="grid-2">
+          <form id="ops-status-form" class="stack-form">
+            <label for="ops-new-status">Update Status
+              <select id="ops-new-status">
+                <option value="ACKNOWLEDGED">ACKNOWLEDGED</option>
+                <option value="IN_PROGRESS">IN_PROGRESS</option>
+                <option value="PENDING_CITIZEN">PENDING_CITIZEN</option>
+                <option value="RESOLVED">RESOLVED</option>
+                <option value="CLOSED">CLOSED</option>
+                <option value="REJECTED">REJECTED</option>
+              </select>
+            </label>
+            <label for="ops-remarks">Remarks / Resolution Summary
+              <textarea id="ops-remarks" rows="3" required></textarea>
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm">Update Status</button>
+          </form>
+
+          <form id="ops-escalate-form" class="stack-form">
+            <label for="ops-escalate-reason">Manual Escalation Reason
+              <input id="ops-escalate-reason" type="text" minlength="5" required placeholder="Reason for escalation" />
+            </label>
+            <button type="submit" class="btn btn-danger btn-sm">Escalate Grievance</button>
+          </form>
+        </div>
+      </article>
+    </section>
+
+    <!-- VIEW 4: DISTRICT / STATE ANALYTICS -->
+    <section id="view-analytics" class="view-section hidden" aria-labelledby="heading-analytics">
+      <div class="card-header-row">
+        <h2 id="heading-analytics">Performance Monitoring &amp; SLA Analytics</h2>
+        <div class="inline-actions">
+          <button type="button" id="btn-load-analytics" class="btn btn-primary btn-sm">Refresh KPIs</button>
+          <button type="button" id="btn-export-csv" class="btn btn-secondary btn-sm">Export CSV</button>
+          <button type="button" id="btn-run-sla" class="btn btn-danger btn-sm">Run SLA Escalation Sweep</button>
+        </div>
+      </div>
+
+      <div id="kpi-cards" class="kpi-grid"></div>
+
+      <div class="grid-2 top-gap">
+        <article class="card">
+          <h3>Department Performance</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Department</th><th>Total</th><th>Resolved</th><th>Overdue</th><th>Rate %</th></tr>
+              </thead>
+              <tbody id="dept-perf-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+        <article class="card">
+          <h3>District / Jurisdiction Breakdown</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Jurisdiction</th><th>Level</th><th>Total</th><th>Overdue</th><th>Resolved</th></tr>
+              </thead>
+              <tbody id="jur-perf-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- VIEW 5: ADMIN, GIS & AUDIT -->
+    <section id="view-admin" class="view-section hidden" aria-labelledby="heading-admin">
+      <div class="grid-2">
+        <article class="card">
+          <h2 id="heading-admin">Immutable Audit Trail &amp; Chain Verification</h2>
+          <div class="inline-actions">
+            <button type="button" id="btn-load-audit" class="btn btn-secondary btn-sm">Load Audit Logs</button>
+            <button type="button" id="btn-verify-audit" class="btn btn-primary btn-sm">Verify Hash Chain</button>
+          </div>
+          <p id="audit-verify-result" class="muted top-gap" aria-live="polite"></p>
+          <div id="audit-logs-list" class="list-stack top-gap"></div>
+        </article>
+
+        <article class="card">
+          <h2>GIS Boundary Import &amp; SLA Policies</h2>
+          <form id="gis-import-form" class="stack-form">
+            <label for="g-dataset-name">Dataset Name
+              <input id="g-dataset-name" type="text" required placeholder="AP District Boundaries 2026" />
+            </label>
+            <label for="g-source-name">Authoritative Source
+              <input id="g-source-name" type="text" required placeholder="APSRAC / Survey of India" />
+            </label>
+            <label for="g-license-name">License Reference
+              <input id="g-license-name" type="text" required placeholder="Govt AP Open/Licensed Data" />
+            </label>
+            <label for="g-geojson">GeoJSON FeatureCollection
+              <textarea id="g-geojson" rows="4" required placeholder='{"type":"FeatureCollection","features":[...]}'></textarea>
+            </label>
+            <label class="checkbox-row" for="g-auth">
+              <input id="g-auth" type="checkbox" />
+              <span>Mark as authoritative licensed government boundary dataset</span>
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm">Import GIS Boundaries</button>
+          </form>
+        </article>
+      </div>
+    </section>
+
+    <!-- VIEW 6: AUTH & ACCOUNT SECURITY -->
+    <section id="view-auth" class="view-section hidden" aria-labelledby="heading-auth">
+      <div class="grid-2">
+        <article class="card">
+          <h2 id="heading-auth">Sign In</h2>
+          <form id="login-form" class="stack-form">
+            <label for="l-email">Email *
+              <input id="l-email" type="email" required autocomplete="username" />
+            </label>
+            <label for="l-password">Password *
+              <input id="l-password" type="password" required autocomplete="current-password" />
+            </label>
+            <label for="l-totp">TOTP MFA Code (if enabled)
+              <input id="l-totp" type="text" maxlength="12" placeholder="6-digit code or backup code" />
+            </label>
+            <button type="submit" class="btn btn-primary">Sign In</button>
+          </form>
+
+          <form id="mfa-challenge-form" class="stack-form top-gap hidden">
+            <h3>MFA Verification Required</h3>
+            <label for="mfa-challenge-code">Enter 6-Digit Authenticator Code
+              <input id="mfa-challenge-code" type="text" required />
+            </label>
+            <button type="submit" class="btn btn-primary">Complete Login</button>
+          </form>
+
+          <div id="mfa-enroll-panel" class="top-gap hidden">
+            <h3>Two-Factor Authentication (TOTP MFA)</h3>
+            <button type="button" id="btn-mfa-enroll" class="btn btn-secondary btn-sm">Generate MFA Secret</button>
+            <pre id="mfa-enroll-output" class="code-box hidden"></pre>
+            <form id="mfa-confirm-form" class="stack-form top-gap hidden">
+              <label for="mfa-confirm-code">Enter Code to Activate MFA
+                <input id="mfa-confirm-code" type="text" pattern="[0-9]{6}" required />
+              </label>
+              <button type="submit" class="btn btn-primary btn-sm">Confirm MFA</button>
+            </form>
+          </div>
+        </article>
+
+        <article class="card">
+          <h2>Citizen Registration</h2>
+          <form id="register-form" class="stack-form">
+            <label for="r-name">Full Name *
+              <input id="r-name" type="text" required minlength="2" />
+            </label>
+            <label for="r-email">Email *
+              <input id="r-email" type="email" required />
+            </label>
+            <label for="r-phone">Phone *
+              <input id="r-phone" type="tel" required pattern="^\+?[0-9]{10,15}$" placeholder="+919876543210" />
+            </label>
+            <label for="r-password">Password (min 12 chars, upper/lower/digit/symbol) *
+              <input id="r-password" type="password" required minlength="12" autocomplete="new-password" />
+            </label>
+            <button type="submit" class="btn btn-primary">Create Citizen Account</button>
+          </form>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer" role="contentinfo">
+    <div class="container">
+      <p>CivicPulse AI &mdash; Andhra Pradesh Citizen Grievance Redressal Platform &bull; WCAG 2.1 AA Accessible Interface</p>
+    </div>
+  </footer>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

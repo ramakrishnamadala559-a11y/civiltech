@@ -1,0 +1,278 @@
+"""Authentication, verification, MFA, password recovery, and token rotation endpoints."""
+
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import AuthContext, get_client_ip, get_current_auth
+from app.core.config import get_settings
+from app.core.limiter import limiter
+from app.core.security import hash_password, verify_password
+from app.db.base import utcnow
+from app.db.models.user import RefreshToken, User, UserSession
+from app.db.session import get_db
+from app.schemas.auth import (
+    ChangePasswordRequest,
+    CitizenRegisterRequest,
+    ConfirmVerificationRequest,
+    LoginRequest,
+    LogoutRequest,
+    MFAChallengeVerifyRequest,
+    MFADisableRequest,
+    MFAEnrollConfirmRequest,
+    MFAEnrollResponse,
+    PasswordResetConfirmRequest,
+    PasswordResetRequest,
+    RefreshTokenRequest,
+    RequestVerificationRequest,
+    SessionOut,
+    TokenResponse,
+    UserOut,
+)
+from app.services import auth_service
+from app.services.audit_service import record_audit_event
+
+router = APIRouter(prefix="/auth", tags=["Authentication & MFA"])
+settings = get_settings()
+
+
+@router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+@limiter.limit(settings.rate_limit_auth)
+def register(
+    request: Request,
+    payload: CitizenRegisterRequest,
+    db: Session = Depends(get_db),
+) -> UserOut:
+    user, _ = auth_service.register_citizen(
+        db,
+        payload,
+        ip_address=get_client_ip(request),
+        user_agent=request.headers.get("User-Agent"),
+    )
+    return UserOut.model_validate(user)
+
+
+@router.post("/verify/request")
+@limiter.limit(settings.rate_limit_otp)
+def request_verification(
+    request: Request,
+    payload: RequestVerificationRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    target = payload.target.strip()
+    if payload.purpose == "email_verify":
+        user = db.execute(select(User).where(User.email == target.lower())).scalar_one_or_none()
+    else:
+        user = db.execute(select(User).where(User.phone == target)).scalar_one_or_none()
+
+    if user is not None:
+        auth_service.issue_verification_token(db, user=user, target=target, purpose=payload.purpose)
+        db.commit()
+    return {"message": "If an account matches the target, a verification code has been dispatched."}
+
+
+@router.post("/verify/confirm", response_model=UserOut)
+@limiter.limit(settings.rate_limit_auth)
+def confirm_verification(
+    request: Request,
+    payload: ConfirmVerificationRequest,
+    db: Session = Depends(get_db),
+) -> UserOut:
+    user = auth_service.confirm_verification(
+        db, target=payload.target, purpose=payload.purpose, raw_token=payload.token
+    )
+    return UserOut.model_validate(user)
+
+
+@router.post("/login", response_model=TokenResponse)
+@limiter.limit(settings.rate_limit_auth)
+def login(
+    request: Request,
+    payload: LoginRequest,
+    db: Session = Depends(get_db),
+) -> TokenResponse:
+    return auth_service.authenticate_user(
+        db,
+        email=payload.email,
+        password=payload.password,
+        totp_code=payload.totp_code,
+        ip_address=get_client_ip(request),
+        user_agent=request.headers.get("User-Agent"),
+    )
+
+
+@router.post("/mfa/verify", response_model=TokenResponse)
+@limiter.limit(settings.rate_limit_auth)
+def verify_mfa_challenge(
+    request: Request,
+    payload: MFAChallengeVerifyRequest,
+    db: Session = Depends(get_db),
+) -> TokenResponse:
+    return auth_service.complete_mfa_challenge(
+        db,
+        challenge_token=payload.challenge_token,
+        code=payload.code,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.post("/mfa/enroll", response_model=MFAEnrollResponse)
+def enroll_mfa(
+    ctx: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> MFAEnrollResponse:
+    secret, uri, backup_codes = auth_service.start_mfa_enrollment(db, ctx.user)
+    return MFAEnrollResponse(secret=secret, provisioning_uri=uri, backup_codes=backup_codes)
+
+
+@router.post("/mfa/confirm")
+def confirm_mfa(
+    payload: MFAEnrollConfirmRequest,
+    ctx: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    auth_service.confirm_mfa_enrollment(db, ctx.user, payload.code)
+    return {"message": "MFA enabled successfully"}
+
+
+@router.post("/mfa/disable")
+def disable_mfa(
+    payload: MFADisableRequest,
+    ctx: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    auth_service.disable_mfa(db, ctx.user, payload.password, payload.code)
+    return {"message": "MFA disabled"}
+
+
+@router.post("/refresh", response_model=TokenResponse)
+@limiter.limit(settings.rate_limit_auth)
+def refresh_token(
+    request: Request,
+    payload: RefreshTokenRequest,
+    db: Session = Depends(get_db),
+) -> TokenResponse:
+    return auth_service.rotate_refresh_token(
+        db, raw_refresh_token=payload.refresh_token, ip_address=get_client_ip(request)
+    )
+
+
+@router.post("/logout")
+def logout(
+    payload: LogoutRequest,
+    ctx: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    auth_service.revoke_token_and_session(
+        db,
+        user=ctx.user,
+        access_jti=ctx.jti,
+        access_exp=ctx.exp,
+        session_id=ctx.session_id,
+        refresh_token=payload.refresh_token,
+        revoke_all=payload.revoke_all_sessions,
+    )
+    return {"message": "Logged out and token(s) revoked"}
+
+
+@router.post("/password-reset/request")
+@limiter.limit(settings.rate_limit_otp)
+def request_password_reset(
+    request: Request,
+    payload: PasswordResetRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    user = db.execute(select(User).where(User.email == payload.email.lower())).scalar_one_or_none()
+    if user:
+        auth_service.issue_verification_token(
+            db, user=user, target=user.email, purpose="password_reset"
+        )
+        db.commit()
+    return {"message": "If an account exists for that email, a reset token has been sent."}
+
+
+@router.post("/password-reset/confirm")
+@limiter.limit(settings.rate_limit_auth)
+def confirm_password_reset(
+    request: Request,
+    payload: PasswordResetConfirmRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    auth_service.reset_password_with_token(
+        db,
+        email=payload.email,
+        token=payload.token,
+        new_password=payload.new_password,
+        ip_address=get_client_ip(request),
+    )
+    return {"message": "Password reset successful; existing sessions revoked"}
+
+
+@router.post("/password/change")
+def change_password(
+    payload: ChangePasswordRequest,
+    ctx: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    if not verify_password(payload.current_password, ctx.user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid password")
+    ctx.user.password_hash = hash_password(payload.new_password)
+    ctx.user.password_changed_at = utcnow()
+    record_audit_event(
+        db,
+        actor_id=ctx.user.id,
+        actor_role=ctx.user.role,
+        action="AUTH_PASSWORD_CHANGED",
+        resource_type="user",
+        resource_id=str(ctx.user.id),
+    )
+    db.commit()
+    return {"message": "Password updated"}
+
+
+@router.get("/me", response_model=UserOut)
+def get_me(ctx: AuthContext = Depends(get_current_auth)) -> UserOut:
+    return UserOut.model_validate(ctx.user)
+
+
+@router.get("/sessions", response_model=list[SessionOut])
+def list_my_sessions(
+    ctx: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> list[SessionOut]:
+    rows = (
+        db.execute(
+            select(UserSession)
+            .where(UserSession.user_id == ctx.user.id)
+            .order_by(UserSession.created_at.desc())
+        )
+        .scalars()
+        .all()
+    )
+    return [SessionOut.model_validate(s) for s in rows]
+
+
+@router.delete("/sessions/{session_id}")
+def revoke_session(
+    session_id: uuid.UUID,
+    ctx: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    sess = db.get(UserSession, session_id)
+    if not sess or sess.user_id != ctx.user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    sess.is_revoked = True
+    sess.revoked_at = utcnow()
+    tokens = (
+        db.execute(select(RefreshToken).where(RefreshToken.session_id == session_id))
+        .scalars()
+        .all()
+    )
+    for t in tokens:
+        t.is_revoked = True
+    db.commit()
+    return {"message": "Session revoked"}
