@@ -221,10 +221,17 @@ async def upload_evidence_file(
     *,
     complaint: Complaint,
     file: UploadFile,
-    actor: User,
+    actor: User | None = None,
     ip_address: str | None = None,
+    verify_access: bool = True,
 ) -> EvidenceAttachment:
-    assert_complaint_access(db, complaint, actor)
+    if verify_access:
+        if actor is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Authentication required to upload evidence",
+            )
+        assert_complaint_access(db, complaint, actor)
     settings = get_settings()
 
     existing_count = db.execute(
@@ -260,7 +267,7 @@ async def upload_evidence_file(
         backend = _store_bytes(quarantine_key, data, quarantine=True)
         record = EvidenceAttachment(
             complaint_id=complaint.id,
-            uploaded_by_id=actor.id,
+            uploaded_by_id=actor.id if actor else None,
             original_filename=safe_name,
             storage_backend=backend,
             storage_key=quarantine_key,
@@ -277,8 +284,8 @@ async def upload_evidence_file(
         db.add(record)
         record_audit_event(
             db,
-            actor_id=actor.id,
-            actor_role=actor.role,
+            actor_id=actor.id if actor else None,
+            actor_role=actor.role if actor else "PUBLIC_CITIZEN",
             action="EVIDENCE_QUARANTINED",
             resource_type="evidence",
             resource_id=str(complaint.id),
@@ -317,7 +324,7 @@ async def upload_evidence_file(
 
     attachment = EvidenceAttachment(
         complaint_id=complaint.id,
-        uploaded_by_id=actor.id,
+        uploaded_by_id=actor.id if actor else None,
         original_filename=safe_name,
         storage_backend=backend,
         storage_key=storage_key,
@@ -334,8 +341,8 @@ async def upload_evidence_file(
     db.add(attachment)
     record_audit_event(
         db,
-        actor_id=actor.id,
-        actor_role=actor.role,
+        actor_id=actor.id if actor else None,
+        actor_role=actor.role if actor else "PUBLIC_CITIZEN",
         action="EVIDENCE_UPLOADED",
         resource_type="evidence",
         resource_id=str(complaint.id),

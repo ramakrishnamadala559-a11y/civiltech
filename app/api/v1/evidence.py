@@ -4,7 +4,17 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,7 +25,7 @@ from app.db.models.evidence import EvidenceAttachment
 from app.db.models.user import User
 from app.db.session import get_db
 from app.schemas.admin import EvidenceOut, EvidenceRetentionUpdateRequest
-from app.services import evidence_service
+from app.services import complaint_service, evidence_service
 from app.services.complaint_service import assert_complaint_access
 
 router = APIRouter(prefix="/evidence", tags=["Evidence Storage & Scanning"])
@@ -42,6 +52,36 @@ async def upload_evidence(
         file=file,
         actor=current_user,
         ip_address=get_client_ip(request),
+    )
+    return EvidenceOut.model_validate(att)
+
+
+@router.post(
+    "/public-upload",
+    response_model=EvidenceOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_evidence_with_claim_token(
+    request: Request,
+    tracking_number: str = Form(...),
+    claim_token: str = Form(...),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+) -> EvidenceOut:
+    """Allow an unauthenticated ticket submitter to attach evidence using their claim token."""
+    complaint_service.verify_tracking_claim_token(
+        db, tracking_number=tracking_number, claim_token=claim_token
+    )
+    complaint = db.execute(
+        select(Complaint).where(Complaint.tracking_number == tracking_number.strip().upper())
+    ).scalar_one()
+    att = await evidence_service.upload_evidence_file(
+        db,
+        complaint=complaint,
+        file=file,
+        actor=None,
+        ip_address=get_client_ip(request),
+        verify_access=False,
     )
     return EvidenceOut.model_validate(att)
 

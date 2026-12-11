@@ -4,7 +4,19 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from pydantic import ValidationError
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -51,7 +63,7 @@ from app.schemas.complaint import (
     TriagePreviewRequest,
     TriagePreviewResponse,
 )
-from app.services import complaint_service
+from app.services import complaint_service, evidence_service
 from app.services.triage_service import (
     analyze_grievance_triage,
     find_complaint_duplicates,
@@ -77,6 +89,59 @@ def register_complaint(
     return ComplaintCreateResponse(
         complaint=complaint_service.to_detail_out(complaint, include_private_pii=True),
         claim_token=claim_token,
+    )
+
+
+@router.post(
+    "/with-images", response_model=ComplaintCreateResponse, status_code=status.HTTP_201_CREATED
+)
+@limiter.limit(settings.rate_limit_auth)
+async def register_complaint_with_images(
+    request: Request,
+    payload_json: str = Form(...),
+    files: list[UploadFile] = File(default=[]),
+    auth: AuthContext | None = Depends(get_optional_auth),
+    db: Session = Depends(get_db),
+) -> ComplaintCreateResponse:
+    """Register a grievance and attach up to max_evidence_per_complaint images/files atomically."""
+    try:
+        payload = ComplaintCreateRequest.model_validate_json(payload_json)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=exc.errors()
+        ) from exc
+
+    non_empty_files = [f for f in files if f and f.filename]
+    if len(non_empty_files) > settings.max_evidence_per_complaint:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Maximum {settings.max_evidence_per_complaint} files allowed when raising a ticket"
+            ),
+        )
+
+    actor = auth.user if auth else None
+    complaint, claim_token = complaint_service.create_complaint(
+        db, payload, actor=actor, ip_address=get_client_ip(request)
+    )
+    uploaded_ids: list[uuid.UUID] = []
+    for f in non_empty_files:
+        att = await evidence_service.upload_evidence_file(
+            db,
+            complaint=complaint,
+            file=f,
+            actor=actor,
+            ip_address=get_client_ip(request),
+            verify_access=False,
+        )
+        uploaded_ids.append(att.id)
+
+    db.refresh(complaint)
+    return ComplaintCreateResponse(
+        complaint=complaint_service.to_detail_out(complaint, include_private_pii=True),
+        claim_token=claim_token,
+        uploaded_evidence_count=len(uploaded_ids),
+        evidence_ids=uploaded_ids,
     )
 
 
@@ -122,9 +187,7 @@ def list_appeals(
     current_user: User = Depends(require_permission(Permission.COMPLAINT_REVIEW_APPEAL)),
     db: Session = Depends(get_db),
 ) -> list[AppealOut]:
-    rows = complaint_service.list_scoped_appeals(
-        db, user=current_user, status_filter=status_filter
-    )
+    rows = complaint_service.list_scoped_appeals(db, user=current_user, status_filter=status_filter)
     return [AppealOut.model_validate(r) for r in rows]
 
 

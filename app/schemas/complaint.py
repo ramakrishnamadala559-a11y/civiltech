@@ -164,6 +164,8 @@ class ComplaintCreateResponse(BaseModel):
     claim_token_note: str = (
         "Store this claim token securely; it is shown once."  # noqa: S105
     )
+    uploaded_evidence_count: int = 0
+    evidence_ids: list[uuid.UUID] = []
 
 
 class PublicTrackingOut(BaseModel):

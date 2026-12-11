@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import struct
 import uuid
 from datetime import timedelta
 
@@ -426,3 +428,81 @@ def test_any_member_raises_complaint_and_govt_selects_staff_by_role(
     html = client.get("/").text
     assert "ops-assign-role" in html
     assert "ops-assign-officer" in html
+
+
+def test_attach_images_when_raising_ticket_and_public_upload(
+    client: TestClient, db_session: Session
+) -> None:
+    create_user(
+        db_session,
+        email="img.officer@ap.gov.in",
+        role=UserRole.DEPARTMENT_OFFICER,
+        department_code="RB",
+        jurisdiction_code="AP-NTR-VMC",
+    )
+    h_off = auth_headers(client, "img.officer@ap.gov.in")
+    road_cat = get_category(db_session, "ROADS_POTHOLES")
+
+    # Construct valid minimal PNG with IHDR dimensions (1280x720)
+    ihdr_data = struct.pack(">IIBBBBB", 1280, 720, 8, 2, 0, 0, 0)
+    png_bytes = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + ihdr_data + b"\x00" * 32
+
+    payload = {
+        "title": "Severe road crater near Vijayawada railway station",
+        "description": "Large pothole filled with rainwater causing bike skids.",
+        "category_id": str(road_cat.id),
+        "latitude": 16.52,
+        "longitude": 80.62,
+        "citizen_name": "Kiran Kumar",
+        "citizen_phone": "+919855112233",
+    }
+
+    # 1. Guest citizen raises ticket WITH 2 attached PNG images in a single request
+    res = client.post(
+        "/api/v1/complaints/with-images",
+        data={"payload_json": json.dumps(payload)},
+        files=[
+            ("files", ("pothole_front.png", png_bytes, "image/png")),
+            ("files", ("pothole_side.png", png_bytes, "image/png")),
+        ],
+    )
+    assert res.status_code == 201
+    body = res.json()
+    assert body["uploaded_evidence_count"] == 2
+    assert len(body["evidence_ids"]) == 2
+    comp_id = body["complaint"]["id"]
+    tn = body["complaint"]["tracking_number"]
+    claim_token = body["claim_token"]
+
+    # Officer can list, download, and run Photo AI on ticket's attached images
+    ev_list = client.get(f"/api/v1/evidence/complaints/{comp_id}", headers=h_off)
+    assert ev_list.status_code == 200
+    assert len(ev_list.json()) == 2
+    first_ev_id = ev_list.json()[0]["id"]
+    dl = client.get(f"/api/v1/evidence/{first_ev_id}/download", headers=h_off)
+    assert dl.status_code == 200
+    assert dl.content.startswith(b"\x89PNG")
+
+    # 2. Public follow-up upload via claim token succeeds; wrong token fails with 401
+    bad_pub = client.post(
+        "/api/v1/evidence/public-upload",
+        data={"tracking_number": tn, "claim_token": "wrong-claim-token-123456"},
+        files={"file": ("extra.png", png_bytes, "image/png")},
+    )
+    assert bad_pub.status_code == 401
+
+    ok_pub = client.post(
+        "/api/v1/evidence/public-upload",
+        data={"tracking_number": tn, "claim_token": claim_token},
+        files={"file": ("extra.png", png_bytes, "image/png")},
+    )
+    assert ok_pub.status_code == 201
+    assert ok_pub.json()["scan_status"] == "CLEAN"
+
+    # Frontend DOM & script checks for image upload & inline previews
+    html = client.get("/").text
+    assert "c-images" in html
+    assert "c-image-previews" in html
+    js = client.get("/static/app.js").text
+    assert "/complaints/with-images" in js
+    assert "FileReader" in js

@@ -26,6 +26,7 @@ const I18N = {
     lblPriority: "Urgency Priority",
     btnUseGps: "Use Device GPS",
     btnCheckGis: "Check GIS Jurisdiction",
+    lblAttachImages: "Attach Issue Photos / Evidence (Optional, JPG/PNG/WebP/PDF, max 5)",
     btnSubmitGrievance: "Submit Grievance",
     myGrievancesHeading: "My Submitted Grievances & Notifications",
     btnDownloadPdf: "Download PDF Receipt",
@@ -65,6 +66,7 @@ const I18N = {
     lblPriority: "ప్రాధాన్యత స్థాయి",
     btnUseGps: "పరికర GPS ఉపయోగించండి",
     btnCheckGis: "GIS పరిధిని తనిఖీ చేయండి",
+    lblAttachImages: "ఫిర్యాదు ఫోటోలు / సాక్ష్యాలు జతచేయండి (ఐచ్ఛికం, గరిష్టంగా 5)",
     btnSubmitGrievance: "ఫిర్యాదు సమర్పించండి",
     myGrievancesHeading: "నా ఫిర్యాదులు & నోటిఫికేషన్లు",
     btnDownloadPdf: "PDF రసీదు డౌన్‌లోడ్ చేయండి",
@@ -866,6 +868,40 @@ function renderEvidenceList(container, items) {
       actions.appendChild(dlBtn);
 
       if ((ev.content_type || "").startsWith("image/")) {
+        const previewBtn = makeEl("button", "btn btn-secondary btn-sm", "Preview");
+        previewBtn.type = "button";
+        const previewBox = makeEl("div", "top-gap hidden", "");
+        previewBtn.addEventListener("click", async () => {
+          if (!previewBox.classList.contains("hidden")) {
+            previewBox.classList.add("hidden");
+            return;
+          }
+          try {
+            const headers = new Headers();
+            if (state.accessToken) headers.set("Authorization", `Bearer ${state.accessToken}`);
+            const resp = await fetch(`${API_BASE}/evidence/${ev.id}/download`, { headers });
+            if (!resp.ok) throw new Error(`Preview failed (${resp.status})`);
+            const blob = await resp.blob();
+            const reader = new FileReader();
+            reader.onload = () => {
+              clearElement(previewBox);
+              const img = document.createElement("img");
+              img.src = String(reader.result || "");
+              img.alt = ev.original_filename;
+              img.style.maxWidth = "220px";
+              img.style.maxHeight = "160px";
+              img.style.borderRadius = "6px";
+              img.style.border = "1px solid #cbd5e1";
+              previewBox.appendChild(img);
+              previewBox.classList.remove("hidden");
+            };
+            reader.readAsDataURL(blob);
+          } catch (err) {
+            showBanner(err.message, true);
+          }
+        });
+        actions.appendChild(previewBtn);
+
         const aiBtn = makeEl("button", "btn btn-primary btn-sm", "Photo AI Check");
         aiBtn.type = "button";
         const aiBox = makeEl("div", "small muted top-gap hidden", "");
@@ -882,6 +918,7 @@ function renderEvidenceList(container, items) {
         });
         actions.appendChild(aiBtn);
         row.appendChild(actions);
+        row.appendChild(previewBox);
         row.appendChild(aiBox);
       } else {
         row.appendChild(actions);
@@ -2007,6 +2044,39 @@ function wireEvents() {
     }
   });
 
+  const imgInput = $("c-images");
+  if (imgInput) {
+    imgInput.addEventListener("change", () => {
+      const box = $("c-image-previews");
+      if (!box) return;
+      clearElement(box);
+      const files = Array.from(imgInput.files || []);
+      if (files.length > 5) {
+        showBanner("Maximum 5 files allowed when raising a ticket.", true);
+      }
+      files.slice(0, 5).forEach((f) => {
+        const chip = makeEl("div", "list-item small");
+        chip.appendChild(makeEl("div", "", `${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`));
+        if ((f.type || "").startsWith("image/")) {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const thumb = document.createElement("img");
+            thumb.src = String(reader.result || "");
+            thumb.alt = f.name;
+            thumb.style.width = "72px";
+            thumb.style.height = "54px";
+            thumb.style.objectFit = "cover";
+            thumb.style.borderRadius = "4px";
+            thumb.style.marginTop = "4px";
+            chip.appendChild(thumb);
+          };
+          reader.readAsDataURL(f);
+        }
+        box.appendChild(chip);
+      });
+    });
+  }
+
   $("complaint-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const catVal = $("c-category").value;
@@ -2028,16 +2098,35 @@ function wireEvents() {
     } else if (!state.user.phone && $("c-phone").value.trim()) {
       payload.citizen_phone = $("c-phone").value.trim();
     }
+    const selectedFiles = Array.from(($("c-images") && $("c-images").files) || []);
+    if (selectedFiles.length > 5) {
+      showBanner("Maximum 5 image/evidence files allowed per ticket.", true);
+      return;
+    }
     try {
-      const res = await apiFetch("/complaints", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
+      let res;
+      if (selectedFiles.length > 0) {
+        const fd = new FormData();
+        fd.append("payload_json", JSON.stringify(payload));
+        selectedFiles.forEach((f) => fd.append("files", f));
+        res = await apiFetch("/complaints/with-images", {
+          method: "POST",
+          body: fd,
+        });
+      } else {
+        res = await apiFetch("/complaints", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      }
       const box = $("complaint-receipt");
       clearElement(box);
       box.classList.remove("hidden");
       box.appendChild(makeEl("strong", "", `Registered! Tracking Number: ${res.complaint.tracking_number}`));
       box.appendChild(makeEl("p", "small", `Dept: ${res.complaint.department_name || ""} | Jurisdiction: ${res.complaint.jurisdiction_name || "AP"} | Expected Resolution: ${res.complaint.sla_due_at ? new Date(res.complaint.sla_due_at).toLocaleString() : "TBD"}`));
+      if (res.uploaded_evidence_count > 0) {
+        box.appendChild(makeEl("p", "small", `Attached Photos/Evidence: ${res.uploaded_evidence_count} file(s) scanned clean.`));
+      }
       box.appendChild(makeEl("p", "small", `Secure Claim Token (save now, shown once): ${res.claim_token}`));
       const pdfBtn = makeEl("button", "btn btn-secondary btn-sm top-gap", t("btnDownloadPdf", "Download PDF Receipt"));
       pdfBtn.type = "button";
@@ -2056,6 +2145,7 @@ function wireEvents() {
       });
       box.appendChild(pdfBtn);
       $("complaint-form").reset();
+      if ($("c-image-previews")) clearElement($("c-image-previews"));
       syncManualJurisdictionCascade("reset");
       $("ai-triage-result").classList.add("hidden");
       showBanner(`Grievance ${res.complaint.tracking_number} submitted.`);
