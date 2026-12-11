@@ -27,6 +27,7 @@ class JurisdictionLevel(StrEnum):
     STATE = "STATE"
     DISTRICT = "DISTRICT"
     MANDAL = "MANDAL"
+    GRAM_PANCHAYAT = "GRAM_PANCHAYAT"
     ULB = "ULB"
     WARD_SECRETARIAT = "WARD_SECRETARIAT"
 

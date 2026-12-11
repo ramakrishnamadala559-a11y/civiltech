@@ -73,6 +73,7 @@ const state = {
   accessProfile: null,
   departments: [],
   jurisdictions: [],
+  jurMap: new Map(),
   mfaChallengeToken: "",
   selectedComplaintId: null,
   selectedCitizenComplaintId: null,
@@ -440,6 +441,219 @@ async function loadSlaPolicies() {
   }
 }
 
+function getDistrictAncestorId(jur, jurMap) {
+  let curr = jur;
+  const seen = new Set();
+  while (curr && !seen.has(curr.id)) {
+    seen.add(curr.id);
+    if (curr.level === "DISTRICT") return curr.id;
+    curr = curr.parent_id ? jurMap.get(curr.parent_id) : null;
+  }
+  return null;
+}
+
+function getJurisdictionBreadcrumb(jurId, jurMap) {
+  const parts = [];
+  let curr = jurId ? jurMap.get(jurId) : null;
+  const seen = new Set();
+  while (curr && !seen.has(curr.id)) {
+    seen.add(curr.id);
+    parts.push(`${curr.name} [${curr.level}]`);
+    curr = curr.parent_id ? jurMap.get(curr.parent_id) : null;
+  }
+  return parts.join(" ← ");
+}
+
+function formatJurOptionLabel(j) {
+  return j.name_te ? `${j.name} (${j.name_te})` : j.name;
+}
+
+function syncManualJurisdictionCascade(stage = "init") {
+  const distSel = $("c-jur-district");
+  const typeSel = $("c-jur-type");
+  const localSel = $("c-jur-local");
+  const wardSel = $("c-jur-ward");
+  const hiddenInput = $("c-jurisdiction");
+  const summaryEl = $("jur-manual-summary");
+  if (!distSel || !typeSel || !localSel || !wardSel || !hiddenInput) return;
+
+  if (stage === "reset") {
+    distSel.value = "";
+  }
+  if (stage === "reset" || stage === "district") {
+    typeSel.value = "ALL";
+    localSel.value = "";
+    wardSel.value = "";
+  } else if (stage === "type") {
+    localSel.value = "";
+    wardSel.value = "";
+  } else if (stage === "local") {
+    wardSel.value = "";
+  }
+
+  const distId = distSel.value;
+  const distJur = distId ? state.jurMap.get(distId) : null;
+  const prevLocal = stage === "ward" ? localSel.value : localSel.value;
+  const prevWard = wardSel.value;
+
+  const setStaticSelect = (sel, text) => {
+    clearElement(sel);
+    const opt = makeEl("option", "", text);
+    opt.value = "";
+    sel.appendChild(opt);
+    sel.value = "";
+    sel.disabled = true;
+  };
+
+  if (!distJur) {
+    typeSel.disabled = true;
+    const labels = {
+      ALL: "All Local Bodies",
+      ULB: "Municipal Corp / Municipality (ULB)",
+      MANDAL: "Mandal Parishad",
+      GRAM_PANCHAYAT: "Gram Panchayat",
+      WARD_SECRETARIAT: "Ward / Village Secretariat",
+    };
+    Array.from(typeSel.options).forEach((o) => {
+      if (labels[o.value]) o.textContent = labels[o.value];
+    });
+    setStaticSelect(localSel, "-- Select District first --");
+    setStaticSelect(wardSel, "-- Select Local Body first --");
+    hiddenInput.value = "";
+    if (summaryEl) {
+      summaryEl.textContent =
+        "Auto-route via GPS coordinates, or choose District -> Municipal / Mandal / Panchayat above.";
+    }
+    return;
+  }
+
+  if (distJur.level === "STATE") {
+    typeSel.disabled = true;
+    setStaticSelect(localSel, "-- State Level Selected --");
+    setStaticSelect(wardSel, "-- N/A for State Level --");
+    hiddenInput.value = distJur.id;
+    if (summaryEl) summaryEl.textContent = `Selected: ${distJur.name} [STATE]`;
+    return;
+  }
+
+  // Filter all sub-jurisdictions under this district
+  const inDistrict = state.jurisdictions.filter(
+    (j) => j.id !== distJur.id && getDistrictAncestorId(j, state.jurMap) === distJur.id
+  );
+  const byLevel = {
+    ULB: inDistrict.filter((j) => j.level === "ULB").sort((a, b) => a.name.localeCompare(b.name)),
+    MANDAL: inDistrict.filter((j) => j.level === "MANDAL").sort((a, b) => a.name.localeCompare(b.name)),
+    GRAM_PANCHAYAT: inDistrict
+      .filter((j) => j.level === "GRAM_PANCHAYAT")
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    WARD_SECRETARIAT: inDistrict
+      .filter((j) => j.level === "WARD_SECRETARIAT")
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  };
+
+  typeSel.disabled = false;
+  const nonSecCount = byLevel.ULB.length + byLevel.MANDAL.length + byLevel.GRAM_PANCHAYAT.length;
+  const countLabels = {
+    ALL: `All Local Bodies (${nonSecCount})`,
+    ULB: `Municipal / ULB (${byLevel.ULB.length})`,
+    MANDAL: `Mandal Parishad (${byLevel.MANDAL.length})`,
+    GRAM_PANCHAYAT: `Gram Panchayat (${byLevel.GRAM_PANCHAYAT.length})`,
+    WARD_SECRETARIAT: `Ward / Village Secretariat (${byLevel.WARD_SECRETARIAT.length})`,
+  };
+  Array.from(typeSel.options).forEach((o) => {
+    if (countLabels[o.value]) o.textContent = countLabels[o.value];
+  });
+
+  // Populate step 3: Municipal / Mandal / Panchayat / Secretariat
+  const selectedType = typeSel.value || "ALL";
+  clearElement(localSel);
+  const distLevelOpt = makeEl("option", "", `-- District Level (${distJur.name}) --`);
+  distLevelOpt.value = "";
+  localSel.appendChild(distLevelOpt);
+
+  const appendLocalGroup = (label, items) => {
+    if (!items.length) return;
+    const grp = makeEl("optgroup", "");
+    grp.label = label;
+    items.forEach((j) => {
+      const opt = makeEl("option", "", formatJurOptionLabel(j));
+      opt.value = j.id;
+      grp.appendChild(opt);
+    });
+    localSel.appendChild(grp);
+  };
+
+  let hasLocalOptions = false;
+  if (selectedType === "ALL") {
+    appendLocalGroup("Municipal Corporations / Municipalities (ULB)", byLevel.ULB);
+    appendLocalGroup("Mandals (Mandal Parishad)", byLevel.MANDAL);
+    appendLocalGroup("Gram Panchayats", byLevel.GRAM_PANCHAYAT);
+    hasLocalOptions = nonSecCount > 0;
+  } else {
+    const items = byLevel[selectedType] || [];
+    items.forEach((j) => {
+      const opt = makeEl("option", "", formatJurOptionLabel(j));
+      opt.value = j.id;
+      localSel.appendChild(opt);
+    });
+    hasLocalOptions = items.length > 0;
+    if (!hasLocalOptions) {
+      const noneOpt = makeEl("option", "", `-- No ${selectedType} entries in ${distJur.name} --`);
+      noneOpt.value = "";
+      noneOpt.disabled = true;
+      localSel.appendChild(noneOpt);
+    }
+  }
+  localSel.disabled = !hasLocalOptions;
+  if (prevLocal && Array.from(localSel.options).some((o) => o.value === prevLocal)) {
+    localSel.value = prevLocal;
+  } else {
+    localSel.value = "";
+  }
+
+  // Populate step 4: Ward / Village Secretariat (optional drill-down)
+  const chosenLocalId = localSel.value;
+  const chosenLocal = chosenLocalId ? state.jurMap.get(chosenLocalId) : null;
+  if (selectedType === "WARD_SECRETARIAT" || chosenLocal?.level === "WARD_SECRETARIAT") {
+    setStaticSelect(wardSel, "-- Secretariat chosen in Step 3 --");
+  } else {
+    let wardCandidates = byLevel.WARD_SECRETARIAT;
+    if (chosenLocal) {
+      const childGpIds = new Set(
+        byLevel.GRAM_PANCHAYAT.filter((gp) => gp.parent_id === chosenLocal.id).map((gp) => gp.id)
+      );
+      wardCandidates = wardCandidates.filter(
+        (w) => w.parent_id === chosenLocal.id || (w.parent_id && childGpIds.has(w.parent_id))
+      );
+    }
+    if (!wardCandidates.length) {
+      setStaticSelect(wardSel, "-- No Ward/Village Secretariat under selection --");
+    } else {
+      clearElement(wardSel);
+      const anyWardOpt = makeEl("option", "", `-- Optional: All Secretariats (${wardCandidates.length}) --`);
+      anyWardOpt.value = "";
+      wardSel.appendChild(anyWardOpt);
+      wardCandidates.forEach((w) => {
+        const opt = makeEl("option", "", formatJurOptionLabel(w));
+        opt.value = w.id;
+        wardSel.appendChild(opt);
+      });
+      wardSel.disabled = false;
+      if (prevWard && Array.from(wardSel.options).some((o) => o.value === prevWard)) {
+        wardSel.value = prevWard;
+      } else {
+        wardSel.value = "";
+      }
+    }
+  }
+
+  const finalId = wardSel.value || localSel.value || distJur.id;
+  hiddenInput.value = finalId;
+  if (summaryEl) {
+    summaryEl.textContent = `Selected: ${getJurisdictionBreadcrumb(finalId, state.jurMap)}`;
+  }
+}
+
 async function loadReferenceData() {
   try {
     const [categories, jurisdictions, departments] = await Promise.all([
@@ -448,6 +662,7 @@ async function loadReferenceData() {
       apiFetch("/departments"),
     ]);
     state.jurisdictions = jurisdictions;
+    state.jurMap = new Map(jurisdictions.map((j) => [j.id, j]));
     state.departments = departments;
 
     const catSelect = $("c-category");
@@ -458,7 +673,7 @@ async function loadReferenceData() {
       catSelect.appendChild(opt);
     });
 
-    function populateJurisdictionSelect(selectEl, defaultLabel) {
+    function populateJurisdictionSelect(selectEl, defaultLabel, includeLocalLevels = true) {
       clearElement(selectEl);
       const defaultOpt = makeEl("option", "", defaultLabel);
       defaultOpt.value = "";
@@ -466,9 +681,6 @@ async function loadReferenceData() {
 
       const districts = jurisdictions
         .filter((j) => j.level === "DISTRICT")
-        .sort((a, b) => a.name.localeCompare(b.name));
-      const locals = jurisdictions
-        .filter((j) => ["ULB", "MANDAL", "WARD_SECRETARIAT"].includes(j.level))
         .sort((a, b) => a.name.localeCompare(b.name));
       const states = jurisdictions
         .filter((j) => j.level === "STATE")
@@ -489,21 +701,33 @@ async function loadReferenceData() {
       appendGroup(
         `Andhra Pradesh Districts (${districts.length})`,
         districts,
-        (j) => (j.name_te ? `${j.name} (${j.name_te})` : j.name)
+        (j) => formatJurOptionLabel(j)
       );
-      appendGroup(
-        "Municipalities / Mandals / Ward Secretariats",
-        locals,
-        (j) => `${j.name} [${j.level}]`
-      );
+      if (includeLocalLevels) {
+        const ulbs = jurisdictions.filter((j) => j.level === "ULB").sort((a, b) => a.name.localeCompare(b.name));
+        const mandals = jurisdictions
+          .filter((j) => j.level === "MANDAL")
+          .sort((a, b) => a.name.localeCompare(b.name));
+        const gps = jurisdictions
+          .filter((j) => j.level === "GRAM_PANCHAYAT")
+          .sort((a, b) => a.name.localeCompare(b.name));
+        const wards = jurisdictions
+          .filter((j) => j.level === "WARD_SECRETARIAT")
+          .sort((a, b) => a.name.localeCompare(b.name));
+        appendGroup(`Municipal Corporations / Municipalities (${ulbs.length})`, ulbs, (j) => j.name);
+        appendGroup(`Mandals (${mandals.length})`, mandals, (j) => j.name);
+        appendGroup(`Gram Panchayats (${gps.length})`, gps, (j) => j.name);
+        appendGroup(`Ward / Village Secretariats (${wards.length})`, wards, (j) => j.name);
+      }
       appendGroup("State Level", states, (j) => `${j.name} [${j.level}]`);
     }
 
-    const jurSelect = $("c-jurisdiction");
-    populateJurisdictionSelect(jurSelect, "-- Auto-route via GPS or select district --");
+    const distSelect = $("c-jur-district");
+    populateJurisdictionSelect(distSelect, "-- Auto-route via GPS (or choose District) --", false);
+    syncManualJurisdictionCascade("init");
 
     const uoJur = $("uo-jur");
-    populateJurisdictionSelect(uoJur, "-- Default / State --");
+    populateJurisdictionSelect(uoJur, "-- Default / State --", true);
 
     const jurDir = $("jurisdictions-directory");
     clearElement(jurDir);
@@ -1362,6 +1586,12 @@ async function loadSessions() {
 }
 
 function wireEvents() {
+  $("c-jur-district").addEventListener("change", () => syncManualJurisdictionCascade("district"));
+  $("c-jur-type").addEventListener("change", () => syncManualJurisdictionCascade("type"));
+  $("c-jur-local").addEventListener("change", () => syncManualJurisdictionCascade("local"));
+  $("c-jur-ward").addEventListener("change", () => syncManualJurisdictionCascade("ward"));
+  $("btn-clear-jur").addEventListener("click", () => syncManualJurisdictionCascade("reset"));
+
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       switchView(btn.dataset.view);
@@ -1621,6 +1851,7 @@ function wireEvents() {
       box.appendChild(makeEl("strong", "", `Registered! Tracking Number: ${res.complaint.tracking_number}`));
       box.appendChild(makeEl("p", "small", `Secure Claim Token (save now, shown once): ${res.claim_token}`));
       $("complaint-form").reset();
+      syncManualJurisdictionCascade("reset");
       $("ai-triage-result").classList.add("hidden");
       showBanner(`Grievance ${res.complaint.tracking_number} submitted.`);
       loadPublicTransparency();

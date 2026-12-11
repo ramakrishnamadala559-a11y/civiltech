@@ -115,9 +115,38 @@
               <button type="button" id="btn-gis-preview" class="btn btn-secondary btn-sm">Check GIS Jurisdiction</button>
             </div>
             <p id="gis-preview-result" class="muted small" aria-live="polite"></p>
-            <label for="c-jurisdiction">Or Select Jurisdiction Manually
-              <select id="c-jurisdiction"></select>
-            </label>
+            <div class="triage-box" id="manual-jurisdiction-box">
+              <div class="card-header-row">
+                <strong class="small">Or Select Jurisdiction Manually</strong>
+                <button type="button" id="btn-clear-jur" class="btn btn-secondary btn-sm">Reset to GPS</button>
+              </div>
+              <input type="hidden" id="c-jurisdiction" value="" />
+              <div class="grid-2-compact top-gap">
+                <label for="c-jur-district">1. District / State
+                  <select id="c-jur-district"></select>
+                </label>
+                <label for="c-jur-type">2. Municipal / Mandal / Panchayat Type
+                  <select id="c-jur-type">
+                    <option value="ALL">All Local Bodies</option>
+                    <option value="ULB">Municipal Corp / Municipality (ULB)</option>
+                    <option value="MANDAL">Mandal Parishad</option>
+                    <option value="GRAM_PANCHAYAT">Gram Panchayat</option>
+                    <option value="WARD_SECRETARIAT">Ward / Village Secretariat</option>
+                  </select>
+                </label>
+              </div>
+              <div class="grid-2-compact top-gap">
+                <label for="c-jur-local">3. Municipality / Mandal / Panchayat
+                  <select id="c-jur-local" disabled></select>
+                </label>
+                <label for="c-jur-ward">4. Ward / Village Secretariat (Optional)
+                  <select id="c-jur-ward" disabled></select>
+                </label>
+              </div>
+              <p id="jur-manual-summary" class="muted small top-gap" aria-live="polite">
+                Auto-route via GPS coordinates, or choose District -&gt; Municipal / Mandal / Panchayat above.
+              </p>
+            </div>
             <label for="c-address">Address / Landmark
               <input id="c-address" type="text" maxlength="500" placeholder="Street, Ward / Village Secretariat" />
             </label>
@@ -233,6 +262,7 @@
               <option value="DISTRICT">Districts</option>
               <option value="ULB">ULBs &amp; Corporations</option>
               <option value="MANDAL">Mandals</option>
+              <option value="GRAM_PANCHAYAT">Gram Panchayats</option>
               <option value="WARD_SECRETARIAT">Ward Secretariats</option>
             </select>
             <button type="button" id="btn-refresh-map" class="btn btn-primary btn-sm">Refresh Map</button>

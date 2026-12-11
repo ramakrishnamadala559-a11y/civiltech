@@ -20,7 +20,8 @@ from app.services.audit_service import record_audit_event
 logger = logging.getLogger("civicpulse.gis")
 
 LEVEL_SPECIFICITY_ORDER: dict[str, int] = {
-    JurisdictionLevel.WARD_SECRETARIAT.value: 5,
+    JurisdictionLevel.WARD_SECRETARIAT.value: 6,
+    JurisdictionLevel.GRAM_PANCHAYAT.value: 5,
     JurisdictionLevel.ULB.value: 4,
     JurisdictionLevel.MANDAL.value: 3,
     JurisdictionLevel.DISTRICT.value: 2,
@@ -96,7 +97,8 @@ def route_coordinates_to_jurisdiction(
                     ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)
                   )
             ORDER BY CASE level
-                WHEN 'WARD_SECRETARIAT' THEN 5
+                WHEN 'WARD_SECRETARIAT' THEN 6
+                WHEN 'GRAM_PANCHAYAT' THEN 5
                 WHEN 'ULB' THEN 4
                 WHEN 'MANDAL' THEN 3
                 WHEN 'DISTRICT' THEN 2

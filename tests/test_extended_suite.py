@@ -286,12 +286,16 @@ def test_photo_ai_duplicates_officer_score_automation_reports_and_feedback(
     assert rep_csv.status_code == 200
     assert "tracking_number" in rep_csv.text
 
-    # All 28 AP districts seeded & grouped in frontend select
+    # All 28 AP districts + Municipal (ULB), Mandal, Gram Panchayat, Secretariat tiers seeded
     districts_res = client.get("/api/v1/jurisdictions?level=DISTRICT")
     assert districts_res.status_code == 200
     district_codes = {d["code"] for d in districts_res.json()}
     assert len(district_codes) == 28
     assert {"AP-GNT", "AP-NTR", "AP-VSP", "AP-TPT", "AP-MKP", "AP-PLV"}.issubset(district_codes)
+    for lvl in ("ULB", "MANDAL", "GRAM_PANCHAYAT", "WARD_SECRETARIAT"):
+        lvl_res = client.get(f"/api/v1/jurisdictions?level={lvl}")
+        assert lvl_res.status_code == 200
+        assert len(lvl_res.json()) >= 28
 
     # Frontend DOM & script checks
     html = client.get("/").text
@@ -302,11 +306,15 @@ def test_photo_ai_duplicates_officer_score_automation_reports_and_feedback(
         "btn-live-report-html",
         "feedback-bars",
         "sla-automation-summary",
+        "c-jur-district",
+        "c-jur-type",
+        "c-jur-local",
+        "c-jur-ward",
     ):
         assert marker in html
     js = client.get("/static/app.js").text
     assert "SpeechRecognition" in js
     assert "whatsapp/simulate" in js
     assert "ai-analyze" in js
-    assert "populateJurisdictionSelect" in js
+    assert "syncManualJurisdictionCascade" in js
     assert "innerHTML" not in js.replace("Zero-innerHTML", "")
