@@ -13,7 +13,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.rbac import ADMIN_MFA_REQUIRED_ROLES, Permission, UserRole, has_permission
+from app.core.rbac import (
+    ADMIN_MFA_REQUIRED_ROLES,
+    GOVT_LEVEL_RANK,
+    GovernmentLevel,
+    Permission,
+    UserRole,
+    get_govt_level,
+    has_permission,
+)
 from app.core.security import decode_jwt_token
 from app.db.models.user import RevokedToken, User, UserSession
 from app.db.session import get_db
@@ -148,6 +156,22 @@ def require_roles(*roles: UserRole):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Insufficient role privileges",
+            )
+        return ctx.user
+
+    return _dependency
+
+
+def require_govt_level(min_level: GovernmentLevel):
+    """Dependency enforcing a minimum government administrative tier."""
+    min_rank = GOVT_LEVEL_RANK[min_level]
+
+    def _dependency(ctx: AuthContext = Depends(get_current_auth)) -> User:
+        user_level = get_govt_level(ctx.user.role)
+        if GOVT_LEVEL_RANK.get(user_level, 0) < min_rank:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Requires minimum government tier: {min_level.value}",
             )
         return ctx.user
 

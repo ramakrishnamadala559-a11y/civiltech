@@ -175,3 +175,23 @@ class UserUpdateAdminRequest(BaseModel):
     department_id: uuid.UUID | None = None
     jurisdiction_id: uuid.UUID | None = None
     designation: str | None = Field(default=None, max_length=120)
+
+
+class AccessProfileOut(BaseModel):
+    user_id: uuid.UUID
+    email: EmailStr
+    full_name: str
+    role: str
+    government_level: str
+    government_tier_rank: int
+    department_id: uuid.UUID | None = None
+    department_name: str | None = None
+    jurisdiction_id: uuid.UUID | None = None
+    jurisdiction_name: str | None = None
+    jurisdiction_level: str | None = None
+    jurisdiction_chain: list[dict[str, str]]
+    permissions: list[str]
+    manageable_roles: list[str]
+    scoped_jurisdiction_count: int
+    mfa_enabled: bool
+    mfa_verified_in_session: bool

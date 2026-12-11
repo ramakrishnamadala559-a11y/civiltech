@@ -42,6 +42,7 @@ from app.schemas.complaint import (
     ComplaintFeedbackRequest,
     ComplaintStatusUpdateRequest,
     ComplaintSummaryOut,
+    ComplaintTransferDepartmentRequest,
     StatusHistoryOut,
     TriagePreviewRequest,
     TriagePreviewResponse,
@@ -166,6 +167,27 @@ def assign_complaint(
     if not complaint:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Complaint not found")
     updated = complaint_service.assign_complaint(
+        db,
+        complaint=complaint,
+        payload=payload,
+        actor=current_user,
+        ip_address=get_client_ip(request),
+    )
+    return complaint_service.to_detail_out(updated, include_private_pii=True)
+
+
+@router.post("/{complaint_id}/transfer-department", response_model=ComplaintDetailOut)
+def transfer_department(
+    request: Request,
+    complaint_id: uuid.UUID,
+    payload: ComplaintTransferDepartmentRequest,
+    current_user: User = Depends(require_permission(Permission.COMPLAINT_TRANSFER_DEPARTMENT)),
+    db: Session = Depends(get_db),
+) -> ComplaintDetailOut:
+    complaint = db.get(Complaint, complaint_id)
+    if not complaint:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Complaint not found")
+    updated = complaint_service.transfer_complaint_department(
         db,
         complaint=complaint,
         payload=payload,

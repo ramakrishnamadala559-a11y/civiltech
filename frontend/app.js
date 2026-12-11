@@ -64,6 +64,9 @@ const state = {
   accessToken: sessionStorage.getItem("cp_access") || "",
   refreshToken: sessionStorage.getItem("cp_refresh") || "",
   user: JSON.parse(sessionStorage.getItem("cp_user") || "null"),
+  accessProfile: null,
+  departments: [],
+  jurisdictions: [],
   mfaChallengeToken: "",
   selectedComplaintId: null,
   selectedCitizenComplaintId: null,
@@ -191,6 +194,7 @@ function clearSession() {
   state.accessToken = "";
   state.refreshToken = "";
   state.user = null;
+  state.accessProfile = null;
   state.selectedComplaintId = null;
   state.selectedCitizenComplaintId = null;
   sessionStorage.removeItem("cp_access");
@@ -208,6 +212,14 @@ function switchView(viewName) {
   });
 }
 
+function hasPerm(perm) {
+  return Boolean(
+    state.accessProfile &&
+      Array.isArray(state.accessProfile.permissions) &&
+      state.accessProfile.permissions.includes(perm)
+  );
+}
+
 function updateRoleUI() {
   const user = state.user;
   const sessionBar = $("session-bar");
@@ -218,18 +230,22 @@ function updateRoleUI() {
   const isAnalyticsRole =
     user &&
     ["DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER", "AUDITOR", "SUPER_ADMIN"].includes(user.role);
-  const isAdminRole =
-    user && ["DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER", "AUDITOR", "SUPER_ADMIN"].includes(user.role);
+  const isGovernanceRole =
+    user &&
+    ["DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER", "AUDITOR", "SUPER_ADMIN"].includes(user.role);
   const canAssignOrAppeal =
     user &&
     ["SECRETARIAT_OFFICER", "DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER", "SUPER_ADMIN"].includes(user.role);
   const canReviewAppeals =
     user && ["DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER", "SUPER_ADMIN"].includes(user.role);
+  const canTransferDept =
+    user && ["DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER", "SUPER_ADMIN"].includes(user.role);
 
   $("nav-operations").classList.toggle("hidden", !isOfficial);
   $("nav-analytics").classList.toggle("hidden", !isAnalyticsRole);
-  $("nav-admin").classList.toggle("hidden", !isAdminRole);
+  $("nav-admin").classList.toggle("hidden", !isGovernanceRole);
   $("ops-assign-form").classList.toggle("hidden", !canAssignOrAppeal);
+  $("ops-transfer-form").classList.toggle("hidden", !canTransferDept);
   $("ops-appeals-card").classList.toggle("hidden", !canReviewAppeals);
   guestBox.classList.toggle("hidden", Boolean(user));
   mfaPanel.classList.toggle("hidden", !user);
@@ -237,26 +253,193 @@ function updateRoleUI() {
   if (user) {
     sessionBar.classList.remove("hidden");
     $("session-user-info").textContent = `Signed in as ${user.full_name} (${user.role})`;
+    loadAccessProfile();
     loadCitizenComplaints();
     loadNotifications();
     loadSessions();
   } else {
     sessionBar.classList.add("hidden");
+    $("session-govt-tier").textContent = "";
     $("citizen-detail-panel").classList.add("hidden");
     $("ops-detail-panel").classList.add("hidden");
     $("btn-mark-all-read").classList.add("hidden");
     clearElement($("citizen-complaints-list"));
     clearElement($("notifications-list"));
     clearElement($("sessions-list"));
+    clearElement($("govt-access-summary"));
+    clearElement($("govt-users-list"));
+  }
+}
+
+async function loadPublicTransparency() {
+  try {
+    const s = await apiFetch("/analytics/public-summary");
+    const bar = $("public-transparency-bar");
+    clearElement(bar);
+    const items = [
+      ["Total Grievances", s.total_grievances],
+      ["Resolved", s.resolved_grievances],
+      ["Resolution Rate", `${s.resolution_rate_pct}%`],
+      ["AP Departments", s.active_departments],
+      ["AP Jurisdictions", s.active_jurisdictions],
+    ];
+    items.forEach(([lbl, val]) => {
+      const card = makeEl("div", "kpi-card");
+      card.appendChild(makeEl("div", "kpi-label", lbl));
+      card.appendChild(makeEl("div", "kpi-value", val));
+      bar.appendChild(card);
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function loadAccessProfile() {
+  if (!state.user) return;
+  try {
+    const p = await apiFetch("/auth/access-profile");
+    state.accessProfile = p;
+    const tierLabel = p.jurisdiction_name
+      ? `${p.government_level} (Tier ${p.government_tier_rank}) • ${p.jurisdiction_name}`
+      : `${p.government_level} (Tier ${p.government_tier_rank})`;
+    $("session-govt-tier").textContent = tierLabel;
+
+    $("admin-audit-card").classList.toggle("hidden", !hasPerm("audit:read"));
+    $("gis-import-form").classList.toggle("hidden", !hasPerm("gis:manage"));
+    $("govt-users-card").classList.toggle("hidden", !hasPerm("user:read_scoped"));
+    $("sla-policies-card").classList.toggle("hidden", !hasPerm("sla:read"));
+    $("create-sla-form").classList.toggle("hidden", !hasPerm("sla:manage"));
+
+    const canCreateOfficers =
+      hasPerm("user:manage") && Array.isArray(p.manageable_roles) && p.manageable_roles.length > 0;
+    $("create-officer-form").classList.toggle("hidden", !canCreateOfficers);
+    if (canCreateOfficers) {
+      const roleSel = $("uo-role");
+      clearElement(roleSel);
+      p.manageable_roles.forEach((r) => {
+        const opt = makeEl("option", "", r);
+        opt.value = r;
+        roleSel.appendChild(opt);
+      });
+    }
+
+    const box = $("govt-access-summary");
+    clearElement(box);
+    const chainText = (p.jurisdiction_chain || [])
+      .map((j) => `${j.name} [${j.level}]`)
+      .join(" -> ");
+    const rows = [
+      `Role & Tier: ${p.role} (${p.government_level}, Rank ${p.government_tier_rank})`,
+      `Department: ${p.department_name || "All / State Oversight"}`,
+      `Jurisdiction Chain: ${chainText || (p.scoped_jurisdiction_count === -1 ? "All Andhra Pradesh (Statewide)" : "Unassigned")}`,
+      `Manageable Subordinate Roles: ${(p.manageable_roles || []).join(", ") || "None"}`,
+      `MFA Status: ${p.mfa_enabled ? (p.mfa_verified_in_session ? "Enabled & Verified" : "Enabled (Unverified Session)") : "Not Enrolled"}`,
+      `Permissions (${(p.permissions || []).length}): ${(p.permissions || []).join(", ")}`,
+    ];
+    rows.forEach((txt) => box.appendChild(makeEl("div", "list-item small", txt)));
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function loadGovernanceUsers() {
+  if (!state.user || !hasPerm("user:read_scoped")) return;
+  try {
+    const users = await apiFetch("/users");
+    const box = $("govt-users-list");
+    clearElement(box);
+    if (!users.length) {
+      box.appendChild(makeEl("p", "muted small", "No officers found in your government scope."));
+      return;
+    }
+    const manageableSet = new Set((state.accessProfile && state.accessProfile.manageable_roles) || []);
+    users.slice(0, 25).forEach((u) => {
+      const item = makeEl("div", "list-item");
+      item.appendChild(
+        makeEl("strong", "", `${u.full_name} — ${u.role}${u.is_active ? "" : " [INACTIVE]"}`)
+      );
+      item.appendChild(makeEl("div", "small muted", `${u.email}${u.designation ? ` • ${u.designation}` : ""}`));
+      if (hasPerm("user:manage") && manageableSet.has(u.role) && u.id !== state.user.id) {
+        const btn = makeEl(
+          "button",
+          `btn btn-sm top-gap ${u.is_active ? "btn-danger" : "btn-secondary"}`,
+          u.is_active ? "Deactivate Official" : "Reactivate Official"
+        );
+        btn.type = "button";
+        btn.addEventListener("click", async () => {
+          try {
+            await apiFetch(`/users/${u.id}`, {
+              method: "PATCH",
+              body: JSON.stringify({ is_active: !u.is_active }),
+            });
+            showBanner(`Updated account status for ${u.full_name}.`);
+            loadGovernanceUsers();
+          } catch (err) {
+            showBanner(err.message, true);
+          }
+        });
+        item.appendChild(btn);
+      }
+      box.appendChild(item);
+    });
+  } catch (err) {
+    showBanner(err.message, true);
+  }
+}
+
+async function loadSlaPolicies() {
+  if (!state.user || !hasPerm("sla:read")) return;
+  try {
+    const policies = await apiFetch("/sla/policies");
+    const box = $("sla-policies-list");
+    clearElement(box);
+    policies.forEach((pol) => {
+      const item = makeEl("div", "list-item");
+      item.appendChild(
+        makeEl(
+          "strong",
+          "",
+          `${pol.name} [${pol.priority}]${pol.is_active ? "" : " (INACTIVE)"}`
+        )
+      );
+      item.appendChild(
+        makeEl(
+          "div",
+          "small muted",
+          `Ack: ${pol.acknowledgement_hours}h | Resolution: ${pol.resolution_hours}h | Escalations: L1=${pol.escalation_l1_hours}h, L2=${pol.escalation_l2_hours}h, L3=${pol.escalation_l3_hours}h`
+        )
+      );
+      if (pol.is_active && hasPerm("sla:manage")) {
+        const btn = makeEl("button", "btn btn-danger btn-sm top-gap", "Deactivate");
+        btn.type = "button";
+        btn.addEventListener("click", async () => {
+          try {
+            await apiFetch(`/sla/policies/${pol.id}`, { method: "DELETE" });
+            showBanner("SLA policy deactivated.");
+            loadSlaPolicies();
+          } catch (err) {
+            showBanner(err.message, true);
+          }
+        });
+        item.appendChild(btn);
+      }
+      box.appendChild(item);
+    });
+  } catch (err) {
+    showBanner(err.message, true);
   }
 }
 
 async function loadReferenceData() {
   try {
-    const [categories, jurisdictions] = await Promise.all([
+    const [categories, jurisdictions, departments] = await Promise.all([
       apiFetch("/categories"),
       apiFetch("/jurisdictions"),
+      apiFetch("/departments"),
     ]);
+    state.jurisdictions = jurisdictions;
+    state.departments = departments;
+
     const catSelect = $("c-category");
     clearElement(catSelect);
     categories.forEach((c) => {
@@ -270,10 +453,51 @@ async function loadReferenceData() {
     const defaultOpt = makeEl("option", "", "-- Auto-route via GPS or select --");
     defaultOpt.value = "";
     jurSelect.appendChild(defaultOpt);
+
+    const uoJur = $("uo-jur");
+    clearElement(uoJur);
+    const uoJurDef = makeEl("option", "", "-- Default / State --");
+    uoJurDef.value = "";
+    uoJur.appendChild(uoJurDef);
+
+    const jurDir = $("jurisdictions-directory");
+    clearElement(jurDir);
+
     jurisdictions.forEach((j) => {
       const opt = makeEl("option", "", `${j.name} [${j.level}]`);
       opt.value = j.id;
       jurSelect.appendChild(opt);
+
+      const opt2 = makeEl("option", "", `${j.name} [${j.level}]`);
+      opt2.value = j.id;
+      uoJur.appendChild(opt2);
+
+      const row = makeEl("div", "list-item small");
+      row.appendChild(
+        makeEl(
+          "strong",
+          "",
+          `${j.name} (${j.code}) — ${j.level} • ${j.is_authoritative ? "Authoritative" : "Synthetic/Dev"}`
+        )
+      );
+      jurDir.appendChild(row);
+    });
+
+    const deptSel1 = $("ops-transfer-dept");
+    const deptSel2 = $("uo-dept");
+    clearElement(deptSel1);
+    clearElement(deptSel2);
+    const noDeptOpt = makeEl("option", "", "-- None (Collector / State / Secretariat) --");
+    noDeptOpt.value = "";
+    deptSel2.appendChild(noDeptOpt);
+    departments.forEach((d) => {
+      const o1 = makeEl("option", "", `${d.name} (${d.code})`);
+      o1.value = d.id;
+      deptSel1.appendChild(o1);
+
+      const o2 = makeEl("option", "", `${d.name} (${d.code})`);
+      o2.value = d.id;
+      deptSel2.appendChild(o2);
     });
   } catch (err) {
     showBanner(`Unable to load reference data: ${err.message}`, true);
@@ -740,6 +964,11 @@ function wireEvents() {
       switchView(btn.dataset.view);
       if (btn.dataset.view === "operations") loadOpsQueue();
       if (btn.dataset.view === "analytics") loadAnalytics();
+      if (btn.dataset.view === "admin") {
+        loadAccessProfile();
+        loadGovernanceUsers();
+        loadSlaPolicies();
+      }
     });
   });
 
@@ -880,6 +1109,7 @@ function wireEvents() {
       $("complaint-form").reset();
       $("ai-triage-result").classList.add("hidden");
       showBanner(`Grievance ${res.complaint.tracking_number} submitted.`);
+      loadPublicTransparency();
       if (state.user) loadCitizenComplaints();
     } catch (err) {
       showBanner(err.message, true);
@@ -1201,6 +1431,76 @@ function wireEvents() {
     }
   });
 
+  $("ops-transfer-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.selectedComplaintId) return;
+    try {
+      await apiFetch(`/complaints/${state.selectedComplaintId}/transfer-department`, {
+        method: "POST",
+        body: JSON.stringify({
+          department_id: $("ops-transfer-dept").value,
+          reason: $("ops-transfer-reason").value,
+        }),
+      });
+      $("ops-transfer-reason").value = "";
+      showBanner("Grievance transferred to target department.");
+      loadOpsQueue();
+      openOpsComplaintDetail(state.selectedComplaintId);
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
+  $("btn-load-users").addEventListener("click", loadGovernanceUsers);
+  $("btn-load-sla-policies").addEventListener("click", loadSlaPolicies);
+
+  $("create-officer-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch("/users/officials", {
+        method: "POST",
+        body: JSON.stringify({
+          full_name: $("uo-name").value,
+          email: $("uo-email").value,
+          phone: $("uo-phone").value || null,
+          role: $("uo-role").value,
+          department_id: $("uo-dept").value || null,
+          jurisdiction_id: $("uo-jur").value || null,
+          password: $("uo-password").value,
+        }),
+      });
+      $("create-officer-form").reset();
+      showBanner("Subordinate official account provisioned.");
+      loadGovernanceUsers();
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
+  $("create-sla-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const resH = Number($("sla-res-h").value);
+      await apiFetch("/sla/policies", {
+        method: "POST",
+        body: JSON.stringify({
+          name: $("sla-name").value,
+          priority: $("sla-priority").value,
+          acknowledgement_hours: Number($("sla-ack-h").value),
+          resolution_hours: resH,
+          escalation_l1_hours: Math.max(1, Math.round(resH * 0.5)),
+          escalation_l2_hours: resH,
+          escalation_l3_hours: Math.round(resH * 1.5),
+        }),
+      });
+      $("create-sla-form").reset();
+      showBanner("SLA policy saved.");
+      loadSlaPolicies();
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
   $("ops-comment-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!state.selectedComplaintId) return;
@@ -1296,4 +1596,5 @@ document.addEventListener("DOMContentLoaded", () => {
   wireEvents();
   updateRoleUI();
   loadReferenceData();
+  loadPublicTransparency();
 });

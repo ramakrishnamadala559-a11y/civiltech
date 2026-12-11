@@ -35,6 +35,51 @@ OFFICIAL_ROLES: set[UserRole] = {
 }
 
 
+class GovernmentLevel(StrEnum):
+    CITIZEN = "CITIZEN"
+    WARD_SECRETARIAT = "WARD_SECRETARIAT"
+    MANDAL_ULB = "MANDAL_ULB"
+    DISTRICT = "DISTRICT"
+    STATE = "STATE"
+    PLATFORM_ADMIN = "PLATFORM_ADMIN"
+
+
+ROLE_GOVT_LEVEL: dict[UserRole, GovernmentLevel] = {
+    UserRole.CITIZEN: GovernmentLevel.CITIZEN,
+    UserRole.SECRETARIAT_OFFICER: GovernmentLevel.WARD_SECRETARIAT,
+    UserRole.DEPARTMENT_OFFICER: GovernmentLevel.MANDAL_ULB,
+    UserRole.DEPARTMENT_HEAD: GovernmentLevel.DISTRICT,
+    UserRole.DISTRICT_COLLECTOR: GovernmentLevel.DISTRICT,
+    UserRole.STATE_NODAL_OFFICER: GovernmentLevel.STATE,
+    UserRole.AUDITOR: GovernmentLevel.STATE,
+    UserRole.SUPER_ADMIN: GovernmentLevel.PLATFORM_ADMIN,
+}
+
+GOVT_LEVEL_RANK: dict[GovernmentLevel, int] = {
+    GovernmentLevel.CITIZEN: 0,
+    GovernmentLevel.WARD_SECRETARIAT: 1,
+    GovernmentLevel.MANDAL_ULB: 2,
+    GovernmentLevel.DISTRICT: 3,
+    GovernmentLevel.STATE: 4,
+    GovernmentLevel.PLATFORM_ADMIN: 5,
+}
+
+ROLE_MANAGEABLE_SUBORDINATE_ROLES: dict[UserRole, set[UserRole]] = {
+    UserRole.SUPER_ADMIN: set(UserRole),
+    UserRole.STATE_NODAL_OFFICER: {
+        UserRole.SECRETARIAT_OFFICER,
+        UserRole.DEPARTMENT_OFFICER,
+        UserRole.DEPARTMENT_HEAD,
+        UserRole.DISTRICT_COLLECTOR,
+    },
+    UserRole.DISTRICT_COLLECTOR: {
+        UserRole.SECRETARIAT_OFFICER,
+        UserRole.DEPARTMENT_OFFICER,
+        UserRole.DEPARTMENT_HEAD,
+    },
+}
+
+
 class Permission(StrEnum):
     COMPLAINT_CREATE = "complaint:create"
     COMPLAINT_READ_OWN = "complaint:read_own"
@@ -46,6 +91,7 @@ class Permission(StrEnum):
     COMPLAINT_RESOLVE = "complaint:resolve"
     COMPLAINT_APPEAL = "complaint:appeal"
     COMPLAINT_REVIEW_APPEAL = "complaint:review_appeal"
+    COMPLAINT_TRANSFER_DEPARTMENT = "complaint:transfer_department"
 
     EVIDENCE_UPLOAD = "evidence:upload"
     EVIDENCE_READ = "evidence:read"
@@ -132,6 +178,7 @@ ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
         Permission.COMPLAINT_ESCALATE,
         Permission.COMPLAINT_RESOLVE,
         Permission.COMPLAINT_REVIEW_APPEAL,
+        Permission.COMPLAINT_TRANSFER_DEPARTMENT,
         Permission.EVIDENCE_UPLOAD,
         Permission.EVIDENCE_READ,
         Permission.SLA_READ,
@@ -142,6 +189,7 @@ ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
         Permission.ANALYTICS_EXPORT,
         Permission.AUDIT_READ,
         Permission.USER_READ_SCOPED,
+        Permission.USER_MANAGE,
         Permission.NOTIFICATION_READ,
     },
     UserRole.STATE_NODAL_OFFICER: {
@@ -152,6 +200,7 @@ ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
         Permission.COMPLAINT_ESCALATE,
         Permission.COMPLAINT_RESOLVE,
         Permission.COMPLAINT_REVIEW_APPEAL,
+        Permission.COMPLAINT_TRANSFER_DEPARTMENT,
         Permission.EVIDENCE_READ,
         Permission.EVIDENCE_MANAGE_RETENTION,
         Permission.SLA_READ,
@@ -164,6 +213,7 @@ ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
         Permission.AUDIT_READ,
         Permission.AUDIT_VERIFY,
         Permission.USER_READ_SCOPED,
+        Permission.USER_MANAGE,
         Permission.NOTIFICATION_READ,
         Permission.DEPARTMENT_MANAGE,
     },
@@ -190,3 +240,31 @@ def has_permission(role: UserRole | str, permission: Permission) -> bool:
     except ValueError:
         return False
     return permission in ROLE_PERMISSIONS.get(parsed, set())
+
+
+def get_govt_level(role: UserRole | str) -> GovernmentLevel:
+    """Return the administrative government tier for a given role."""
+    try:
+        return ROLE_GOVT_LEVEL.get(UserRole(role), GovernmentLevel.CITIZEN)
+    except ValueError:
+        return GovernmentLevel.CITIZEN
+
+
+def get_manageable_roles(actor_role: UserRole | str) -> list[str]:
+    """Return sorted role names that the actor's government level is permitted to manage."""
+    try:
+        parsed = UserRole(actor_role)
+    except ValueError:
+        return []
+    allowed = ROLE_MANAGEABLE_SUBORDINATE_ROLES.get(parsed, set())
+    return sorted(r.value for r in allowed)
+
+
+def can_manage_target_role(actor_role: UserRole | str, target_role: UserRole | str) -> bool:
+    """Verify whether actor_role can provision or modify target_role without escalation."""
+    try:
+        a_role = UserRole(actor_role)
+        t_role = UserRole(target_role)
+    except ValueError:
+        return False
+    return t_role in ROLE_MANAGEABLE_SUBORDINATE_ROLES.get(a_role, set())

@@ -8,11 +8,12 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.base import utcnow
 from app.db.models.complaint import Complaint, ComplaintStatus
+from app.db.models.jurisdiction import Department, Jurisdiction
 from app.db.models.user import User
 from app.services.complaint_service import scope_complaints_query
 
@@ -225,3 +226,30 @@ def export_complaints_csv(db: Session, *, user: User) -> str:
             ]
         )
     return buf.getvalue()
+
+
+def get_public_transparency_summary(db: Session) -> dict[str, Any]:
+    """Return non-PII statewide grievance transparency counters for the public portal."""
+    total = int(db.execute(select(func.count(Complaint.id))).scalar_one())
+    resolved = int(
+        db.execute(
+            select(func.count(Complaint.id)).where(
+                Complaint.status.in_([ComplaintStatus.RESOLVED.value, ComplaintStatus.CLOSED.value])
+            )
+        ).scalar_one()
+    )
+    active_depts = int(
+        db.execute(select(func.count(Department.id)).where(Department.is_active.is_(True))).scalar_one()
+    )
+    active_jurs = int(
+        db.execute(
+            select(func.count(Jurisdiction.id)).where(Jurisdiction.is_active.is_(True))
+        ).scalar_one()
+    )
+    return {
+        "total_grievances": total,
+        "resolved_grievances": resolved,
+        "resolution_rate_pct": round((resolved / total) * 100.0, 1) if total else 0.0,
+        "active_departments": active_depts,
+        "active_jurisdictions": active_jurs,
+    }

@@ -37,7 +37,10 @@
   <main id="main-content" class="container main-content" tabindex="-1">
     <div id="status-banner" class="status-banner hidden" role="status" aria-live="polite"></div>
     <div id="session-bar" class="session-bar hidden">
-      <span id="session-user-info"></span>
+      <div class="inline-actions">
+        <span id="session-user-info"></span>
+        <span id="session-govt-tier" class="badge"></span>
+      </div>
       <div class="session-actions">
         <button type="button" id="btn-refresh-notifications" class="btn btn-secondary btn-sm">
           Notifications (<span id="unread-notif-count">0</span>)
@@ -48,6 +51,7 @@
 
     <!-- VIEW 1: CITIZEN PORTAL -->
     <section id="view-citizen" class="view-section" aria-labelledby="heading-citizen">
+      <div id="public-transparency-bar" class="kpi-grid bottom-gap" aria-label="Statewide Grievance Transparency Summary"></div>
       <div class="grid-2">
         <article class="card">
           <h2 id="heading-citizen" data-i18n="submitHeading">Submit a Citizen Grievance</h2>
@@ -308,6 +312,16 @@
               </label>
               <button type="submit" class="btn btn-secondary btn-sm">Assign Officer</button>
             </form>
+
+            <form id="ops-transfer-form" class="stack-form top-gap hidden">
+              <label for="ops-transfer-dept">Transfer Department (District/State Tier Only)
+                <select id="ops-transfer-dept" required></select>
+              </label>
+              <label for="ops-transfer-reason">Transfer Justification
+                <input id="ops-transfer-reason" type="text" minlength="5" required placeholder="Misrouted category / inter-departmental handoff" />
+              </label>
+              <button type="submit" class="btn btn-secondary btn-sm">Transfer Department</button>
+            </form>
           </div>
         </div>
 
@@ -393,10 +407,81 @@
       </div>
     </section>
 
-    <!-- VIEW 5: ADMIN, GIS & AUDIT -->
+    <!-- VIEW 5: ADMIN, GOVT HIERARCHY, GIS & AUDIT -->
     <section id="view-admin" class="view-section hidden" aria-labelledby="heading-admin">
       <div class="grid-2">
-        <article class="card">
+        <article id="govt-access-card" class="card">
+          <h2>Government Level &amp; Access Scope</h2>
+          <div id="govt-access-summary" class="list-stack"></div>
+        </article>
+
+        <article id="govt-users-card" class="card">
+          <div class="card-header-row">
+            <h2>Government Hierarchy &amp; Officers</h2>
+            <button type="button" id="btn-load-users" class="btn btn-secondary btn-sm">Refresh Officers</button>
+          </div>
+          <div id="govt-users-list" class="list-stack"></div>
+          <form id="create-officer-form" class="stack-form top-gap hidden">
+            <h3>Provision Subordinate Official</h3>
+            <label for="uo-name">Full Name *
+              <input id="uo-name" type="text" required minlength="2" />
+            </label>
+            <label for="uo-email">Official Email *
+              <input id="uo-email" type="email" required />
+            </label>
+            <label for="uo-phone">Phone (optional)
+              <input id="uo-phone" type="tel" pattern="^\+?[0-9]{10,15}$" placeholder="+919800001111" />
+            </label>
+            <label for="uo-role">Target Government Role *
+              <select id="uo-role" required></select>
+            </label>
+            <label for="uo-dept">Department (for Dept Roles)
+              <select id="uo-dept"></select>
+            </label>
+            <label for="uo-jur">Assigned Jurisdiction
+              <select id="uo-jur"></select>
+            </label>
+            <label for="uo-password">Initial Strong Password (min 12 chars) *
+              <input id="uo-password" type="password" required minlength="12" />
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm">Create Official Account</button>
+          </form>
+        </article>
+      </div>
+
+      <div class="grid-2 top-gap">
+        <article id="sla-policies-card" class="card">
+          <div class="card-header-row">
+            <h2>SLA Policies</h2>
+            <button type="button" id="btn-load-sla-policies" class="btn btn-secondary btn-sm">Refresh Policies</button>
+          </div>
+          <div id="sla-policies-list" class="list-stack"></div>
+          <form id="create-sla-form" class="stack-form top-gap hidden">
+            <h3>Create SLA Policy</h3>
+            <label for="sla-name">Policy Name *
+              <input id="sla-name" type="text" required minlength="3" placeholder="District Water Critical SLA" />
+            </label>
+            <label for="sla-priority">Priority *
+              <select id="sla-priority" required>
+                <option value="CRITICAL">CRITICAL</option>
+                <option value="HIGH">HIGH</option>
+                <option value="MEDIUM">MEDIUM</option>
+                <option value="LOW">LOW</option>
+              </select>
+            </label>
+            <div class="grid-2-compact">
+              <label for="sla-ack-h">Ack Hours
+                <input id="sla-ack-h" type="number" min="1" max="720" value="4" required />
+              </label>
+              <label for="sla-res-h">Resolution Hours
+                <input id="sla-res-h" type="number" min="1" max="8760" value="24" required />
+              </label>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Save SLA Policy</button>
+          </form>
+        </article>
+
+        <article id="admin-audit-card" class="card">
           <h2 id="heading-admin" data-i18n="adminHeading">Immutable Audit Trail &amp; Chain Verification</h2>
           <div class="inline-actions">
             <button type="button" id="btn-load-audit" class="btn btn-secondary btn-sm">Load Audit Logs</button>
@@ -405,10 +490,16 @@
           <p id="audit-verify-result" class="muted top-gap" aria-live="polite"></p>
           <div id="audit-logs-list" class="list-stack top-gap"></div>
         </article>
+      </div>
 
-        <article class="card">
-          <h2>GIS Boundary Import &amp; SLA Policies</h2>
-          <form id="gis-import-form" class="stack-form">
+      <article id="admin-gis-card" class="card top-gap">
+        <div class="grid-2">
+          <div>
+            <h2>AP Administrative Jurisdictions</h2>
+            <div id="jurisdictions-directory" class="list-stack"></div>
+          </div>
+          <form id="gis-import-form" class="stack-form hidden">
+            <h2>GIS Boundary Import</h2>
             <label for="g-dataset-name">Dataset Name
               <input id="g-dataset-name" type="text" required placeholder="AP District Boundaries 2026" />
             </label>
@@ -427,8 +518,8 @@
             </label>
             <button type="submit" class="btn btn-primary btn-sm">Import GIS Boundaries</button>
           </form>
-        </article>
-      </div>
+        </div>
+      </article>
     </section>
 
     <!-- VIEW 6: AUTH & ACCOUNT SECURITY -->

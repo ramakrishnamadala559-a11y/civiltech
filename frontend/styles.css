@@ -364,6 +364,10 @@ textarea {
   margin-top: 1rem;
 }
 
+.bottom-gap {
+  margin-bottom: 1.25rem;
+}
+
 .hidden {
   display: none !important;
 }

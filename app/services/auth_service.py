@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.rbac import UserRole
+from app.core.rbac import UserRole, can_manage_target_role
 from app.core.security import (
     create_access_token,
     create_mfa_challenge_token,
@@ -113,7 +113,31 @@ def create_official_user(
     actor: User,
     ip_address: str | None = None,
 ) -> User:
-    """Create an officer/admin user (Super Admin only)."""
+    """Create an officer/admin user within the actor's government-level authority."""
+    if not can_manage_target_role(actor.role, payload.role):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Government tier for {actor.role} cannot provision role {payload.role.value}",
+        )
+
+    jurisdiction_id = payload.jurisdiction_id
+    if actor.role == UserRole.DISTRICT_COLLECTOR.value:
+        from app.services.gis_service import get_descendant_jurisdiction_ids
+
+        if not actor.jurisdiction_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="District Collector requires an assigned district jurisdiction",
+            )
+        allowed_jurs = get_descendant_jurisdiction_ids(db, actor.jurisdiction_id)
+        if jurisdiction_id is None:
+            jurisdiction_id = actor.jurisdiction_id
+        elif jurisdiction_id not in allowed_jurs:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="District Collector cannot provision officers outside their district",
+            )
+
     existing = db.execute(
         select(User).where(User.email == payload.email.lower())
     ).scalar_one_or_none()
@@ -136,7 +160,7 @@ def create_official_user(
         password_hash=hash_password(payload.password),
         role=payload.role.value,
         department_id=payload.department_id,
-        jurisdiction_id=payload.jurisdiction_id,
+        jurisdiction_id=jurisdiction_id,
         employee_code=payload.employee_code,
         designation=payload.designation,
         preferred_language=payload.preferred_language,

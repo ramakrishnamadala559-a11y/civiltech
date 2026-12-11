@@ -35,6 +35,12 @@ class ComplaintAssignRequest(BaseModel):
     reason: str = Field(..., min_length=3, max_length=255)
 
 
+class ComplaintTransferDepartmentRequest(BaseModel):
+    department_id: uuid.UUID
+    category_id: uuid.UUID | None = None
+    reason: str = Field(..., min_length=5, max_length=255)
+
+
 class ComplaintStatusUpdateRequest(BaseModel):
     status: ComplaintStatus
     remarks: str | None = Field(default=None, max_length=2000)

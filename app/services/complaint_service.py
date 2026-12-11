@@ -34,7 +34,7 @@ from app.db.models.complaint import (
     ComplaintStatusHistory,
     TrackingTokenKind,
 )
-from app.db.models.jurisdiction import GrievanceCategory, Jurisdiction
+from app.db.models.jurisdiction import Department, GrievanceCategory, Jurisdiction
 from app.db.models.notification import NotificationChannel
 from app.db.models.user import User
 from app.schemas.complaint import (
@@ -46,6 +46,7 @@ from app.schemas.complaint import (
     ComplaintFeedbackRequest,
     ComplaintStatusUpdateRequest,
     ComplaintSummaryOut,
+    ComplaintTransferDepartmentRequest,
     PublicTrackingOut,
 )
 from app.services.audit_service import record_audit_event
@@ -605,6 +606,100 @@ def assign_complaint(
         details={
             "from_officer_id": str(prev_officer) if prev_officer else None,
             "to_officer_id": str(target_officer.id),
+            "reason": payload.reason,
+        },
+        ip_address=ip_address,
+    )
+    db.commit()
+    db.refresh(complaint)
+    return complaint
+
+
+def transfer_complaint_department(
+    db: Session,
+    *,
+    complaint: Complaint,
+    payload: ComplaintTransferDepartmentRequest,
+    actor: User,
+    ip_address: str | None = None,
+) -> Complaint:
+    """Transfer a grievance across departments (District Collector / State / Admin tiers)."""
+    assert_complaint_access(db, complaint, actor)
+    target_dept = db.get(Department, payload.department_id)
+    if not target_dept or not target_dept.is_active:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Department not found")
+
+    if payload.category_id is not None:
+        cat = db.get(GrievanceCategory, payload.category_id)
+        if not cat or not cat.is_active or cat.department_id != target_dept.id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Category not found or does not belong to target department",
+            )
+        complaint.category_id = cat.id
+
+    prev_dept = complaint.department_id
+    prev_officer = complaint.assigned_officer_id
+    prev_status = complaint.status
+
+    new_officer = _auto_select_officer(
+        db, department_id=target_dept.id, jurisdiction_id=complaint.jurisdiction_id
+    )
+    complaint.department_id = target_dept.id
+    complaint.assigned_officer_id = new_officer.id if new_officer else None
+    if new_officer and complaint.status == ComplaintStatus.SUBMITTED.value:
+        complaint.status = ComplaintStatus.ASSIGNED.value
+
+    policy = resolve_sla_policy(
+        db,
+        department_id=target_dept.id,
+        category_id=complaint.category_id,
+        jurisdiction_id=complaint.jurisdiction_id,
+        priority=complaint.priority,
+    )
+    if policy:
+        complaint.sla_policy_id = policy.id
+
+    db.add(
+        ComplaintAssignmentHistory(
+            complaint_id=complaint.id,
+            from_officer_id=prev_officer,
+            to_officer_id=new_officer.id if new_officer else None,
+            from_department_id=prev_dept,
+            to_department_id=target_dept.id,
+            assigned_by_id=actor.id,
+            reason=f"Department transfer: {payload.reason}",
+        )
+    )
+    db.add(
+        ComplaintStatusHistory(
+            complaint_id=complaint.id,
+            from_status=prev_status,
+            to_status=complaint.status,
+            changed_by_id=actor.id,
+            remarks=f"Transferred to {target_dept.name}: {payload.reason}",
+            is_public=True,
+        )
+    )
+    if new_officer:
+        dispatch_notification(
+            db,
+            user_id=new_officer.id,
+            complaint_id=complaint.id,
+            channel=NotificationChannel.IN_APP,
+            subject=f"Transferred Grievance: {complaint.tracking_number}",
+            body=f"Transferred to {target_dept.name} by {actor.full_name}: {payload.reason}",
+        )
+    record_audit_event(
+        db,
+        actor_id=actor.id,
+        actor_role=actor.role,
+        action="COMPLAINT_DEPARTMENT_TRANSFERRED",
+        resource_type="complaint",
+        resource_id=str(complaint.id),
+        details={
+            "from_department_id": str(prev_dept),
+            "to_department_id": str(target_dept.id),
             "reason": payload.reason,
         },
         ip_address=ip_address,

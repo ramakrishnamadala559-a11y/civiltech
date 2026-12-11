@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_client_ip, require_permission
-from app.core.rbac import Permission, UserRole
+from app.core.rbac import Permission, UserRole, can_manage_target_role
 from app.db.models.user import RefreshToken, User, UserSession
 from app.db.session import get_db
 from app.schemas.auth import OfficerCreateRequest, UserOut, UserUpdateAdminRequest
@@ -68,6 +68,41 @@ def update_user_admin(
     target = db.get(User, user_id)
     if not target:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    if not can_manage_target_role(current_user.role, target.role):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                f"Government tier for {current_user.role} cannot modify user "
+                f"with role {target.role}"
+            ),
+        )
+    if payload.role is not None and not can_manage_target_role(current_user.role, payload.role):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                f"Government tier for {current_user.role} cannot promote to role "
+                f"{payload.role.value}"
+            ),
+        )
+
+    if current_user.role == UserRole.DISTRICT_COLLECTOR.value:
+        if not current_user.jurisdiction_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="District Collector requires an assigned jurisdiction",
+            )
+        allowed_jurs = get_descendant_jurisdiction_ids(db, current_user.jurisdiction_id)
+        if target.jurisdiction_id not in allowed_jurs:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot modify user outside your district jurisdiction",
+            )
+        if payload.jurisdiction_id is not None and payload.jurisdiction_id not in allowed_jurs:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot move user outside your district jurisdiction",
+            )
 
     if payload.is_active is not None:
         target.is_active = payload.is_active

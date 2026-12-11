@@ -9,9 +9,18 @@ from app.api.deps import require_permission
 from app.core.rbac import Permission
 from app.db.models.user import User
 from app.db.session import get_db
-from app.services.analytics_service import export_complaints_csv, get_dashboard_analytics
+from app.services.analytics_service import (
+    export_complaints_csv,
+    get_dashboard_analytics,
+    get_public_transparency_summary,
+)
 
 router = APIRouter(prefix="/analytics", tags=["Analytics & Reporting"])
+
+
+@router.get("/public-summary")
+def public_summary(db: Session = Depends(get_db)) -> dict:
+    return get_public_transparency_summary(db)
 
 
 @router.get("/dashboard")

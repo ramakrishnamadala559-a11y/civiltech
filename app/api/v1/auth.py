@@ -11,11 +11,19 @@ from sqlalchemy.orm import Session
 from app.api.deps import AuthContext, get_client_ip, get_current_auth
 from app.core.config import get_settings
 from app.core.limiter import limiter
+from app.core.rbac import (
+    GOVT_LEVEL_RANK,
+    ROLE_PERMISSIONS,
+    UserRole,
+    get_govt_level,
+    get_manageable_roles,
+)
 from app.core.security import hash_password, verify_password
 from app.db.base import utcnow
 from app.db.models.user import RefreshToken, User, UserSession
 from app.db.session import get_db
 from app.schemas.auth import (
+    AccessProfileOut,
     ChangePasswordRequest,
     CitizenRegisterRequest,
     ConfirmVerificationRequest,
@@ -35,6 +43,7 @@ from app.schemas.auth import (
 )
 from app.services import auth_service
 from app.services.audit_service import record_audit_event
+from app.services.gis_service import get_descendant_jurisdiction_ids, get_jurisdiction_ancestors
 
 router = APIRouter(prefix="/auth", tags=["Authentication & MFA"])
 settings = get_settings()
@@ -237,6 +246,53 @@ def change_password(
 @router.get("/me", response_model=UserOut)
 def get_me(ctx: AuthContext = Depends(get_current_auth)) -> UserOut:
     return UserOut.model_validate(ctx.user)
+
+
+@router.get("/access-profile", response_model=AccessProfileOut)
+def get_access_profile(
+    ctx: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> AccessProfileOut:
+    user = ctx.user
+    govt_level = get_govt_level(user.role)
+    role_enum = UserRole(user.role)
+    perms = sorted(p.value for p in ROLE_PERMISSIONS.get(role_enum, set()))
+
+    chain: list[dict[str, str]] = []
+    scoped_count = 0
+    if user.jurisdiction_id:
+        ancestors = get_jurisdiction_ancestors(db, user.jurisdiction_id)
+        chain = [
+            {"id": str(j.id), "code": j.code, "name": j.name, "level": j.level}
+            for j in ancestors
+        ]
+        scoped_count = len(get_descendant_jurisdiction_ids(db, user.jurisdiction_id))
+    elif role_enum in {
+        UserRole.STATE_NODAL_OFFICER,
+        UserRole.AUDITOR,
+        UserRole.SUPER_ADMIN,
+    }:
+        scoped_count = -1  # State-wide scope
+
+    return AccessProfileOut(
+        user_id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        role=user.role,
+        government_level=govt_level.value,
+        government_tier_rank=GOVT_LEVEL_RANK[govt_level],
+        department_id=user.department_id,
+        department_name=user.department.name if user.department else None,
+        jurisdiction_id=user.jurisdiction_id,
+        jurisdiction_name=user.jurisdiction.name if user.jurisdiction else None,
+        jurisdiction_level=user.jurisdiction.level if user.jurisdiction else None,
+        jurisdiction_chain=chain,
+        permissions=perms,
+        manageable_roles=get_manageable_roles(user.role),
+        scoped_jurisdiction_count=scoped_count,
+        mfa_enabled=user.mfa_enabled,
+        mfa_verified_in_session=ctx.mfa_verified,
+    )
 
 
 @router.get("/sessions", response_model=list[SessionOut])
