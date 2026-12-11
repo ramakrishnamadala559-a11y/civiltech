@@ -805,9 +805,8 @@ def mark_complaint_as_duplicate(
     assert_complaint_access(db, master, actor)
 
     prev_status = complaint.status
-    note = (
-        f"Linked as duplicate of {master.tracking_number}"
-        + (f": {payload.remarks}" if payload.remarks else "")
+    note = f"Linked as duplicate of {master.tracking_number}" + (
+        f": {payload.remarks}" if payload.remarks else ""
     )
     if payload.close_duplicate and complaint.status not in {
         ComplaintStatus.RESOLVED.value,
@@ -1208,9 +1207,7 @@ def reopen_complaint(
 
 
 def _issue_receipt_token(complaint: Complaint) -> str:
-    return hash_token_hmac(
-        f"{complaint.id}:{complaint.tracking_number}", context="pdf_receipt"
-    )
+    return hash_token_hmac(f"{complaint.id}:{complaint.tracking_number}", context="pdf_receipt")
 
 
 def build_complaint_acknowledgement_pdf(db: Session, *, complaint: Complaint) -> bytes:
@@ -1425,9 +1422,7 @@ def _build_public_tracking_response(db: Session, complaint: Complaint) -> Public
     elif complaint.status == ComplaintStatus.PENDING_CITIZEN.value:
         next_action = "Awaiting citizen clarification or supporting comment."
     elif sla_health == "OVERDUE":
-        next_action = (
-            f"SLA overdue; active under {escalation_tier_label} for priority redressal."
-        )
+        next_action = f"SLA overdue; active under {escalation_tier_label} for priority redressal."
     else:
         dept_label = complaint.department.name if complaint.department else "Department"
         next_action = f"Under review by {dept_label} ({escalation_tier_label})."

@@ -53,9 +53,9 @@ def get_officer_performance(
     current_user: User = Depends(require_permission(Permission.ANALYTICS_READ)),
     db: Session = Depends(get_db),
 ) -> list[dict]:
-    return get_advanced_admin_dashboard(
-        db, user=current_user, jurisdiction_id=jurisdiction_id
-    )["officer_leaderboard"]
+    return get_advanced_admin_dashboard(db, user=current_user, jurisdiction_id=jurisdiction_id)[
+        "officer_leaderboard"
+    ]
 
 
 @router.get("/feedback-summary")

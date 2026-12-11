@@ -129,9 +129,7 @@ def list_jurisdictions(
     if level:
         lvl = level.upper()
         if lvl == "ULB":
-            q = q.where(
-                Jurisdiction.level.in_(["ULB", "MUNICIPAL_CORPORATION", "MUNICIPALITY"])
-            )
+            q = q.where(Jurisdiction.level.in_(["ULB", "MUNICIPAL_CORPORATION", "MUNICIPALITY"]))
         else:
             q = q.where(Jurisdiction.level == lvl)
     if parent_id:
@@ -211,7 +209,9 @@ def gis_smart_map_data(
     """Return GeoJSON boundary polygons and non-PII complaint hotspot coordinates."""
     jurs = (
         db.execute(
-            select(Jurisdiction).where(Jurisdiction.is_active.is_(True)).order_by(Jurisdiction.level)
+            select(Jurisdiction)
+            .where(Jurisdiction.is_active.is_(True))
+            .order_by(Jurisdiction.level)
         )
         .scalars()
         .all()

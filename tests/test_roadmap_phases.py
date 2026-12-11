@@ -364,18 +364,14 @@ def test_any_member_raises_complaint_and_govt_selects_staff_by_role(
     assert client.get(f"/api/v1/complaints/{cid}", headers=h_rws_off).status_code == 200
 
     # 2. Govt selects assignable staff filtered by role (Collector & Secretariat Officer can fetch)
-    by_role_dept = client.get(
-        "/api/v1/users/assignable?role=DEPARTMENT_OFFICER", headers=h_col
-    )
+    by_role_dept = client.get("/api/v1/users/assignable?role=DEPARTMENT_OFFICER", headers=h_col)
     assert by_role_dept.status_code == 200
     dept_ids = {u["id"] for u in by_role_dept.json()}
     assert str(dept_off_ntr.id) in dept_ids
     assert str(sec_off.id) not in dept_ids
     assert all(u["role"] == "DEPARTMENT_OFFICER" for u in by_role_dept.json())
 
-    by_role_sec = client.get(
-        "/api/v1/users/assignable?role=SECRETARIAT_OFFICER", headers=h_sec
-    )
+    by_role_sec = client.get("/api/v1/users/assignable?role=SECRETARIAT_OFFICER", headers=h_sec)
     assert by_role_sec.status_code == 200
     assert any(u["id"] == str(sec_off.id) for u in by_role_sec.json())
     assert all(u["role"] == "SECRETARIAT_OFFICER" for u in by_role_sec.json())

@@ -267,7 +267,9 @@ def get_public_transparency_summary(db: Session) -> dict[str, Any]:
         ).scalar_one()
     )
     active_depts = int(
-        db.execute(select(func.count(Department.id)).where(Department.is_active.is_(True))).scalar_one()
+        db.execute(
+            select(func.count(Department.id)).where(Department.is_active.is_(True))
+        ).scalar_one()
     )
     active_jurs = int(
         db.execute(

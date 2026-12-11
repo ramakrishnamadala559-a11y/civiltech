@@ -73,8 +73,7 @@ def build_pdf_document(lines: list[str]) -> bytes:
         pdf.extend(f"{off:010d} 00000 n \n".encode("ascii"))
     pdf.extend(
         (
-            f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
-            f"startxref\n{xref_pos}\n%%EOF\n"
+            f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n"
         ).encode("ascii")
     )
     return bytes(pdf)

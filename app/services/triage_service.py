@@ -391,8 +391,7 @@ def generate_citizen_assist(
     # Handle general portal / SLA / tracking process queries cleanly
     if any(k in lower for k in ("track", "otp", "claim token", "status")) and len(cleaned) < 90:
         reply = (
-            "మీ ఫిర్యాదు స్థితిని 'Track Grievance' ట్యాబ్‌లో ట్రాకింగ్ నంబర్ + 6-అంకెల OTP "
-            "లేదా క్లెయిమ్ టోకెన్ ద్వారా చూడవచ్చు."
+            "మీ ఫిర్యాదు స్థితిని 'Track Grievance' ట్యాబ్‌లో ట్రాకింగ్ నంబర్ + 6-అంకెల OTP లేదా క్లెయిమ్ టోకెన్ ద్వారా చూడవచ్చు."
             if language == "te"
             else (
                 "You can track any grievance in the 'Track Grievance' tab using your "
@@ -595,9 +594,7 @@ def find_complaint_duplicates(db: Session, *, complaint: Complaint) -> list[dict
             and row.longitude is not None
         ):
             dist_km = round(
-                _haversine_km(
-                    complaint.latitude, complaint.longitude, row.latitude, row.longitude
-                ),
+                _haversine_km(complaint.latitude, complaint.longitude, row.latitude, row.longitude),
                 2,
             )
 

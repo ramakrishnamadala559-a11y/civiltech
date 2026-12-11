@@ -272,8 +272,7 @@ def get_access_profile(
     if user.jurisdiction_id:
         ancestors = get_jurisdiction_ancestors(db, user.jurisdiction_id)
         chain = [
-            {"id": str(j.id), "code": j.code, "name": j.name, "level": j.level}
-            for j in ancestors
+            {"id": str(j.id), "code": j.code, "name": j.name, "level": j.level} for j in ancestors
         ]
         scoped_count = len(get_descendant_jurisdiction_ids(db, user.jurisdiction_id))
     elif role_enum in {

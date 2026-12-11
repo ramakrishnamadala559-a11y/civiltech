@@ -21,9 +21,7 @@ class ComplaintCreateRequest(BaseModel):
     jurisdiction_id: uuid.UUID | None = None
     address_text: str | None = Field(default=None, max_length=500)
     ward_or_village: str | None = Field(default=None, max_length=150)
-    channel: str = Field(
-        default="WEB", pattern=r"^(WEB|MOBILE|CALL_CENTER|SECRETARIAT|WHATSAPP)$"
-    )
+    channel: str = Field(default="WEB", pattern=r"^(WEB|MOBILE|CALL_CENTER|SECRETARIAT|WHATSAPP)$")
     is_anonymous: bool = False
 
     # Required if submitted without authenticated citizen session
@@ -161,9 +159,7 @@ class ComplaintDetailOut(ComplaintSummaryOut):
 class ComplaintCreateResponse(BaseModel):
     complaint: ComplaintDetailOut
     claim_token: str
-    claim_token_note: str = (
-        "Store this claim token securely; it is shown once."  # noqa: S105
-    )
+    claim_token_note: str = "Store this claim token securely; it is shown once."  # noqa: S105
     uploaded_evidence_count: int = 0
     evidence_ids: list[uuid.UUID] = []
 

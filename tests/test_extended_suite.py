@@ -266,9 +266,7 @@ def test_photo_ai_duplicates_officer_score_automation_reports_and_feedback(
 
     auto_before = client.get("/api/v1/sla/automation-status", headers=h_nodal).json()
     assert auto_before["pending_overdue_marks"] >= 1
-    assert (
-        auto_before["pending_l1_escalations"] + auto_before["pending_l2_escalations"]
-    ) >= 1
+    assert (auto_before["pending_l1_escalations"] + auto_before["pending_l2_escalations"]) >= 1
 
     client.post("/api/v1/sla/process-escalations", headers=h_nodal)
     auto_after = client.get("/api/v1/sla/automation-status", headers=h_nodal).json()

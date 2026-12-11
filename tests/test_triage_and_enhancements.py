@@ -9,9 +9,7 @@ from app.core.rbac import UserRole
 from tests.conftest import auth_headers, create_user, get_category
 
 
-def test_ai_triage_preview_and_duplicate_detection(
-    client: TestClient, db_session: Session
-) -> None:
+def test_ai_triage_preview_and_duplicate_detection(client: TestClient, db_session: Session) -> None:
     water_cat = get_category(db_session, "DRINKING_WATER")
 
     # Seed an active nearby drinking-water complaint with private citizen PII
