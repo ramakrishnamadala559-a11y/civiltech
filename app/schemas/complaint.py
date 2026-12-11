@@ -156,6 +156,13 @@ class PublicTrackingOut(BaseModel):
     resolution_summary: str | None
     created_at: datetime
     updated_at: datetime
+    progress_pct: int = 0
+    current_stage: str = "Submitted"
+    stages: list[dict] = []
+    sla_remaining_hours: float | None = None
+    sla_health: str = "ON_TRACK"
+    escalation_tier_label: str = "Field Officer"
+    next_expected_action: str = ""
     timeline: list[dict]
 
 
@@ -238,4 +245,31 @@ class TriagePreviewResponse(BaseModel):
     confidence: float
     matched_keywords: list[str]
     urgency_reason: str
+    potential_duplicates: list[DuplicateCandidateOut]
+
+
+class CitizenAssistRequest(BaseModel):
+    message: str = Field(..., min_length=3, max_length=2000)
+    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+    jurisdiction_id: uuid.UUID | None = None
+    language: str = Field(default="en", pattern=r"^(en|te)$")
+
+
+class CitizenAssistResponse(BaseModel):
+    reply: str
+    language: str
+    intent: str
+    draft_title: str | None = None
+    draft_description: str | None = None
+    suggested_category_id: uuid.UUID | None = None
+    suggested_category_code: str | None = None
+    suggested_category_name: str | None = None
+    suggested_department_name: str | None = None
+    suggested_priority: str
+    confidence: float
+    estimated_ack_hours: int | None = None
+    estimated_resolution_hours: int | None = None
+    matched_jurisdiction_name: str | None = None
+    checklist: list[str]
     potential_duplicates: list[DuplicateCandidateOut]

@@ -9,8 +9,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_permission
-from app.core.rbac import Permission
+from app.api.deps import AuthContext, get_optional_auth, require_permission
+from app.core.rbac import OFFICIAL_ROLES, Permission, UserRole
+from app.db.models.complaint import Complaint, ComplaintStatus
 from app.db.models.jurisdiction import (
     Department,
     GISDatasetImport,
@@ -29,7 +30,7 @@ from app.schemas.admin import (
     JurisdictionCreateRequest,
     JurisdictionOut,
 )
-from app.services import gis_service
+from app.services import complaint_service, gis_service
 from app.services.audit_service import record_audit_event
 
 router = APIRouter(tags=["Departments, Categories & GIS Routing"])
@@ -194,6 +195,108 @@ def gis_point_lookup(
         jurisdiction=JurisdictionOut.model_validate(matched),
         hierarchy=[JurisdictionOut.model_validate(item) for item in chain],
     )
+
+
+@router.get("/gis/map-data")
+def gis_smart_map_data(
+    auth: AuthContext | None = Depends(get_optional_auth),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Return GeoJSON boundary polygons and non-PII complaint hotspot coordinates."""
+    jurs = (
+        db.execute(
+            select(Jurisdiction).where(Jurisdiction.is_active.is_(True)).order_by(Jurisdiction.level)
+        )
+        .scalars()
+        .all()
+    )
+
+    terminal = {
+        ComplaintStatus.RESOLVED.value,
+        ComplaintStatus.CLOSED.value,
+        ComplaintStatus.REJECTED.value,
+    }
+
+    if auth and UserRole(auth.user.role) in OFFICIAL_ROLES:
+        q = complaint_service.scope_complaints_query(db, select(Complaint), auth.user)
+        complaints = db.execute(q.order_by(Complaint.created_at.desc()).limit(300)).scalars().all()
+    else:
+        complaints = (
+            db.execute(select(Complaint).order_by(Complaint.created_at.desc()).limit(300))
+            .scalars()
+            .all()
+        )
+
+    jur_counts: dict[str, dict[str, int]] = {}
+    hotspots: list[dict] = []
+    for c in complaints:
+        j_key = str(c.jurisdiction_id) if c.jurisdiction_id else "UNASSIGNED"
+        entry = jur_counts.setdefault(j_key, {"total": 0, "open": 0, "overdue": 0})
+        entry["total"] += 1
+        if c.status not in terminal:
+            entry["open"] += 1
+        if c.is_overdue:
+            entry["overdue"] += 1
+
+        if c.latitude is not None and c.longitude is not None:
+            is_official = bool(auth and UserRole(auth.user.role) in OFFICIAL_ROLES)
+            hotspots.append(
+                {
+                    "tracking_number": c.tracking_number if is_official else "PUBLIC-HOTSPOT",
+                    "title": (
+                        c.title if is_official else (c.category.name if c.category else "Issue")
+                    ),
+                    "status": c.status,
+                    "priority": c.priority,
+                    "is_overdue": c.is_overdue,
+                    "latitude": round(c.latitude, 4 if is_official else 2),
+                    "longitude": round(c.longitude, 4 if is_official else 2),
+                    "jurisdiction_name": c.jurisdiction.name if c.jurisdiction else None,
+                    "department_name": c.department.name if c.department else None,
+                }
+            )
+
+    polygons: list[dict] = []
+    min_lats, max_lats, min_lons, max_lons = [], [], [], []
+    for j in jurs:
+        geom = None
+        if j.boundary_geojson:
+            try:
+                geom = json.loads(j.boundary_geojson)
+            except ValueError:
+                geom = None
+        if j.bbox_min_lat is not None and j.bbox_max_lat is not None:
+            min_lats.append(j.bbox_min_lat)
+            max_lats.append(j.bbox_max_lat)
+        if j.bbox_min_lon is not None and j.bbox_max_lon is not None:
+            min_lons.append(j.bbox_min_lon)
+            max_lons.append(j.bbox_max_lon)
+
+        stats = jur_counts.get(str(j.id), {"total": 0, "open": 0, "overdue": 0})
+        polygons.append(
+            {
+                "id": str(j.id),
+                "code": j.code,
+                "name": j.name,
+                "name_te": j.name_te,
+                "level": j.level,
+                "is_authoritative": j.is_authoritative,
+                "centroid_lat": j.centroid_lat,
+                "centroid_lon": j.centroid_lon,
+                "total_complaints": stats["total"],
+                "open_complaints": stats["open"],
+                "overdue_complaints": stats["overdue"],
+                "geometry": geom,
+            }
+        )
+
+    bounds = {
+        "min_lat": min(min_lats) if min_lats else 12.6,
+        "max_lat": max(max_lats) if max_lats else 19.2,
+        "min_lon": min(min_lons) if min_lons else 76.7,
+        "max_lon": max(max_lons) if max_lons else 84.8,
+    }
+    return {"bounds": bounds, "polygons": polygons, "hotspots": hotspots[:150]}
 
 
 @router.post("/gis/import", status_code=status.HTTP_201_CREATED)

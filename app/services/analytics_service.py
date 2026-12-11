@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import io
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
@@ -252,4 +252,117 @@ def get_public_transparency_summary(db: Session) -> dict[str, Any]:
         "resolution_rate_pct": round((resolved / total) * 100.0, 1) if total else 0.0,
         "active_departments": active_depts,
         "active_jurisdictions": active_jurs,
+    }
+
+
+def get_advanced_admin_dashboard(db: Session, *, user: User) -> dict[str, Any]:
+    """Compute executive 14-day trends, officer leaderboard, SLA watchlist, and health score."""
+    base = get_dashboard_analytics(db, user=user)
+    q = scope_complaints_query(db, select(Complaint), user)
+    complaints = db.execute(q).scalars().all()
+    now = utcnow()
+
+    # 14-day intake vs resolution trend
+    today = now.date()
+    days = [(today - timedelta(days=offset)).isoformat() for offset in range(13, -1, -1)]
+    trend_map: dict[str, dict[str, Any]] = {
+        d: {"date": d, "submitted": 0, "resolved": 0} for d in days
+    }
+    by_channel: dict[str, int] = defaultdict(int)
+    officer_stats: dict[str, dict[str, Any]] = {}
+    watchlist: list[dict[str, Any]] = []
+
+    terminal = {
+        ComplaintStatus.RESOLVED.value,
+        ComplaintStatus.CLOSED.value,
+        ComplaintStatus.REJECTED.value,
+    }
+
+    for c in complaints:
+        by_channel[c.channel] += 1
+        c_day = _ensure_aware(c.created_at).date().isoformat()
+        if c_day in trend_map:
+            trend_map[c_day]["submitted"] += 1
+        if c.resolved_at is not None:
+            r_day = _ensure_aware(c.resolved_at).date().isoformat()
+            if r_day in trend_map:
+                trend_map[r_day]["resolved"] += 1
+
+        if c.assigned_officer_id:
+            o_key = str(c.assigned_officer_id)
+            o_entry = officer_stats.setdefault(
+                o_key,
+                {
+                    "officer_id": o_key,
+                    "officer_name": c.assigned_officer.full_name
+                    if c.assigned_officer
+                    else "Officer",
+                    "assigned": 0,
+                    "resolved": 0,
+                    "overdue": 0,
+                },
+            )
+            o_entry["assigned"] += 1
+            if c.status in {ComplaintStatus.RESOLVED.value, ComplaintStatus.CLOSED.value}:
+                o_entry["resolved"] += 1
+            if c.is_overdue:
+                o_entry["overdue"] += 1
+
+        if c.status not in terminal:
+            rem_h = None
+            if c.sla_due_at is not None:
+                rem_h = round((_ensure_aware(c.sla_due_at) - now).total_seconds() / 3600.0, 1)
+            if c.is_overdue or c.escalation_level > 0 or (rem_h is not None and rem_h <= 12.0):
+                watchlist.append(
+                    {
+                        "id": str(c.id),
+                        "tracking_number": c.tracking_number,
+                        "title": c.title,
+                        "priority": c.priority,
+                        "status": c.status,
+                        "department_name": c.department.name if c.department else "",
+                        "escalation_level": c.escalation_level,
+                        "is_overdue": c.is_overdue,
+                        "sla_remaining_hours": rem_h,
+                    }
+                )
+
+    officer_leaderboard = []
+    for o in officer_stats.values():
+        o["resolution_rate_pct"] = (
+            round((o["resolved"] / o["assigned"]) * 100.0, 1) if o["assigned"] else 0.0
+        )
+        officer_leaderboard.append(o)
+    officer_leaderboard.sort(key=lambda x: (x["resolved"], -x["overdue"]), reverse=True)
+
+    watchlist.sort(
+        key=lambda x: (
+            not x["is_overdue"],
+            -x["escalation_level"],
+            x["sla_remaining_hours"] if x["sla_remaining_hours"] is not None else 9999.0,
+        )
+    )
+
+    # Composite Governance Health Score (0-100)
+    total = base["total_complaints"]
+    res_rate = (base["resolved_complaints"] / total * 100.0) if total else 100.0
+    overdue_penalty = (base["overdue_complaints"] / total * 40.0) if total else 0.0
+    health_score = round(
+        max(
+            0.0,
+            min(
+                100.0,
+                (base["sla_compliance_pct"] * 0.6) + (res_rate * 0.4) - overdue_penalty,
+            ),
+        ),
+        1,
+    )
+
+    return {
+        **base,
+        "governance_health_score": health_score,
+        "by_channel": dict(by_channel),
+        "daily_trend": list(trend_map.values()),
+        "officer_leaderboard": officer_leaderboard[:10],
+        "at_risk_watchlist": watchlist[:12],
     }

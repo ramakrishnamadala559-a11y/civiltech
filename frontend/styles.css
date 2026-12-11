@@ -444,6 +444,69 @@ textarea {
   color: #92400e;
 }
 
+.badge-danger {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.badge-ok {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.assist-card {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 0.9rem;
+}
+
+.stepper {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.35rem;
+  margin: 0.65rem 0;
+}
+
+.step-pill {
+  text-align: center;
+  padding: 0.35rem 0.25rem;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: #e2e8f0;
+  color: var(--muted);
+}
+
+.step-pill.done {
+  background: #ccfbf1;
+  color: #115e59;
+}
+
+.step-pill.current {
+  background: var(--teal);
+  color: #fff;
+}
+
+.map-canvas-wrap {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f0f9ff;
+  overflow: hidden;
+}
+
+#gis-svg-map {
+  width: 100%;
+  height: auto;
+  display: block;
+  cursor: crosshair;
+}
+
+.notif-cat-btn.active {
+  background: var(--navy);
+  color: #fff;
+}
+
 .site-footer {
   background: var(--navy-dark);
   color: #cbd5e1;

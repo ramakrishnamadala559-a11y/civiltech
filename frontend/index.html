@@ -21,6 +21,7 @@
 
       <nav class="top-nav" aria-label="Primary navigation">
         <button type="button" class="nav-btn active" data-view="citizen" id="nav-citizen" data-i18n="navCitizen">Citizen Portal</button>
+        <button type="button" class="nav-btn" data-view="map" id="nav-map" data-i18n="navMap">GIS Smart Map</button>
         <button type="button" class="nav-btn" data-view="track" id="nav-track" data-i18n="navTrack">Track Grievance</button>
         <button type="button" class="nav-btn hidden" data-view="operations" id="nav-operations" data-i18n="navOps">Officer &amp; Dept Queue</button>
         <button type="button" class="nav-btn hidden" data-view="analytics" id="nav-analytics" data-i18n="navAnalytics">District &amp; State Analytics</button>
@@ -54,6 +55,22 @@
       <div id="public-transparency-bar" class="kpi-grid bottom-gap" aria-label="Statewide Grievance Transparency Summary"></div>
       <div class="grid-2">
         <article class="card">
+          <div id="ai-assist-panel" class="assist-card bottom-gap">
+            <h3 data-i18n="aiAssistTitle">AI Citizen Assistant</h3>
+            <p class="small muted">Describe your issue in English or Telugu, or ask how tracking/SLA works.</p>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-secondary btn-sm ai-chip" data-prompt="Drinking water pipeline contaminated near our street">Water Issue</button>
+              <button type="button" class="btn btn-secondary btn-sm ai-chip" data-prompt="Live wire sparking on transformer and power outage">Power Hazard</button>
+              <button type="button" class="btn btn-secondary btn-sm ai-chip" data-prompt="How does SLA escalation work?">SLA Help</button>
+              <button type="button" class="btn btn-secondary btn-sm ai-chip" data-prompt="How to track my complaint?">Track Help</button>
+            </div>
+            <div class="inline-actions top-gap">
+              <input id="ai-assist-input" type="text" placeholder="Ask AI Assistant or describe your problem..." aria-label="AI Citizen Assistant input" />
+              <button type="button" id="btn-ai-assist" class="btn btn-primary btn-sm">Ask AI</button>
+            </div>
+            <div id="ai-assist-output" class="triage-box hidden top-gap" aria-live="polite"></div>
+          </div>
+
           <h2 id="heading-citizen" data-i18n="submitHeading">Submit a Citizen Grievance</h2>
           <p class="muted" data-i18n="submitSubtitle">Geotagged grievances are automatically routed via GIS to your Andhra Pradesh district/ULB and department.</p>
           <form id="complaint-form" class="stack-form">
@@ -178,12 +195,67 @@
           </div>
 
           <div class="card-header-row top-gap">
-            <h3>In-App Notifications</h3>
-            <button type="button" id="btn-mark-all-read" class="btn btn-secondary btn-sm hidden">Mark All Read</button>
+            <h3>Smart Notifications</h3>
+            <div class="inline-actions">
+              <button type="button" id="btn-clear-cat-notif" class="btn btn-secondary btn-sm hidden">Clear Category</button>
+              <button type="button" id="btn-mark-all-read" class="btn btn-secondary btn-sm hidden">Mark All Read</button>
+            </div>
+          </div>
+          <p id="notif-digest-summary" class="small muted"></p>
+          <div id="notif-category-tabs" class="inline-actions bottom-gap">
+            <button type="button" class="btn btn-secondary btn-sm notif-cat-btn active" data-cat="">All</button>
+            <button type="button" class="btn btn-secondary btn-sm notif-cat-btn" data-cat="SLA_ALERT">SLA Alerts</button>
+            <button type="button" class="btn btn-secondary btn-sm notif-cat-btn" data-cat="ESCALATION">Escalations</button>
+            <button type="button" class="btn btn-secondary btn-sm notif-cat-btn" data-cat="ASSIGNMENT">Assignments</button>
+            <button type="button" class="btn btn-secondary btn-sm notif-cat-btn" data-cat="STATUS_UPDATE">Updates</button>
           </div>
           <div id="notifications-list" class="list-stack"></div>
         </article>
       </div>
+    </section>
+
+    <!-- VIEW 2B: GIS SMART MAP -->
+    <section id="view-map" class="view-section hidden" aria-labelledby="heading-map">
+      <article class="card">
+        <div class="card-header-row">
+          <div>
+            <h2 id="heading-map" data-i18n="mapHeading">Andhra Pradesh GIS Smart Map</h2>
+            <p class="small muted">Inspect administrative boundaries, live grievance hotspots, or click the map to pick GPS coordinates.</p>
+          </div>
+          <div class="inline-actions">
+            <select id="map-level-filter" aria-label="Filter boundary layer">
+              <option value="ALL">All Boundary Layers</option>
+              <option value="DISTRICT">Districts</option>
+              <option value="ULB">ULBs &amp; Corporations</option>
+              <option value="MANDAL">Mandals</option>
+              <option value="WARD_SECRETARIAT">Ward Secretariats</option>
+            </select>
+            <button type="button" id="btn-refresh-map" class="btn btn-primary btn-sm">Refresh Map</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="map-canvas-wrap">
+            <svg id="gis-svg-map" viewBox="0 0 640 460" role="img" aria-label="Andhra Pradesh Interactive GIS Map"></svg>
+          </div>
+          <div class="stack-form">
+            <div id="map-inspector" class="list-item">
+              <strong>Map Inspector</strong>
+              <p class="small muted">Hover or click a boundary polygon, hotspot pin, or empty point on the map.</p>
+            </div>
+            <div id="map-picked-coords" class="triage-box hidden">
+              <div id="map-picked-text" class="small"></div>
+              <button type="button" id="btn-use-map-coords" class="btn btn-primary btn-sm top-gap">Use Coordinates in Grievance Form</button>
+            </div>
+            <div class="list-item small">
+              <strong>Map Legend</strong>
+              <div>Teal Polygon = Active Jurisdiction (darker = higher open load)</div>
+              <div>Red Pin = Overdue / Critical Grievance Hotspot</div>
+              <div>Amber Pin = Active Open Grievance</div>
+              <div>Green Pin = Resolved Grievance</div>
+            </div>
+          </div>
+        </div>
+      </article>
     </section>
 
     <!-- VIEW 2: PUBLIC SECURE TRACKING -->
@@ -378,6 +450,42 @@
         <article class="card">
           <h3>Status Distribution</h3>
           <div id="status-bars" class="bar-chart"></div>
+        </article>
+      </div>
+
+      <div class="grid-2 top-gap">
+        <article class="card">
+          <h3>14-Day Intake vs Resolution Trend</h3>
+          <div id="trend-bars" class="bar-chart"></div>
+        </article>
+        <article class="card">
+          <h3>Channel &amp; Priority Mix</h3>
+          <div id="channel-bars" class="bar-chart"></div>
+        </article>
+      </div>
+
+      <div class="grid-2 top-gap">
+        <article class="card">
+          <h3>Officer Workload Leaderboard</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Officer</th><th>Assigned</th><th>Resolved</th><th>Overdue</th><th>Rate %</th></tr>
+              </thead>
+              <tbody id="officer-leaderboard-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+        <article class="card">
+          <h3>At-Risk &amp; Overdue SLA Watchlist</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Tracking #</th><th>Priority</th><th>Esc</th><th>SLA (h)</th><th>Action</th></tr>
+              </thead>
+              <tbody id="watchlist-tbody"></tbody>
+            </table>
+          </div>
         </article>
       </div>
 

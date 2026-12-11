@@ -11,6 +11,7 @@ from app.db.models.user import User
 from app.db.session import get_db
 from app.services.analytics_service import (
     export_complaints_csv,
+    get_advanced_admin_dashboard,
     get_dashboard_analytics,
     get_public_transparency_summary,
 )
@@ -29,6 +30,14 @@ def get_dashboard(
     db: Session = Depends(get_db),
 ) -> dict:
     return get_dashboard_analytics(db, user=current_user)
+
+
+@router.get("/advanced")
+def get_advanced_dashboard(
+    current_user: User = Depends(require_permission(Permission.ANALYTICS_READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    return get_advanced_admin_dashboard(db, user=current_user)
 
 
 @router.get("/export.csv")

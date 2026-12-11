@@ -1065,6 +1065,72 @@ def _build_public_tracking_response(db: Session, complaint: Complaint) -> Public
         }
         for h in history
     ]
+
+    progress_map = {
+        ComplaintStatus.SUBMITTED.value: (15, 0, "Submitted"),
+        ComplaintStatus.ACKNOWLEDGED.value: (30, 1, "Acknowledged"),
+        ComplaintStatus.ASSIGNED.value: (45, 1, "Assigned"),
+        ComplaintStatus.IN_PROGRESS.value: (68, 2, "In Progress"),
+        ComplaintStatus.PENDING_CITIZEN.value: (78, 2, "Pending Citizen"),
+        ComplaintStatus.ESCALATED.value: (72, 2, "Escalated"),
+        ComplaintStatus.REOPENED.value: (55, 2, "Reopened"),
+        ComplaintStatus.RESOLVED.value: (95, 3, "Resolved"),
+        ComplaintStatus.CLOSED.value: (100, 4, "Closed"),
+        ComplaintStatus.REJECTED.value: (100, 4, "Rejected"),
+    }
+    progress_pct, stage_idx, current_stage = progress_map.get(
+        complaint.status, (20, 0, complaint.status)
+    )
+    stage_names = ["Submitted", "Assigned", "In Progress", "Resolved", "Closed"]
+    stages = [
+        {
+            "name": name,
+            "completed": idx < stage_idx or (idx == stage_idx and progress_pct == 100),
+            "current": idx == stage_idx and progress_pct < 100,
+        }
+        for idx, name in enumerate(stage_names)
+    ]
+
+    now = utcnow()
+    sla_remaining_hours: float | None = None
+    sla_health = "ON_TRACK"
+    if complaint.status in {
+        ComplaintStatus.RESOLVED.value,
+        ComplaintStatus.CLOSED.value,
+        ComplaintStatus.REJECTED.value,
+    }:
+        sla_health = "COMPLETED"
+    elif complaint.sla_due_at is not None:
+        due = _ensure_aware(complaint.sla_due_at)
+        assert due is not None
+        sla_remaining_hours = round((due - now).total_seconds() / 3600.0, 1)
+        if complaint.is_overdue or sla_remaining_hours < 0:
+            sla_health = "OVERDUE"
+        elif complaint.sla_warning_sent or sla_remaining_hours <= 6.0:
+            sla_health = "WARNING"
+
+    tier_labels = {
+        0: "Field / Secretariat Officer",
+        1: "L1: Department Head",
+        2: "L2: District Collector",
+        3: "L3: State Nodal Officer",
+    }
+    escalation_tier_label = tier_labels.get(complaint.escalation_level, "Field Officer")
+
+    if complaint.status == ComplaintStatus.RESOLVED.value:
+        next_action = "Please review resolution, submit 1-5 star feedback, or file an appeal."
+    elif complaint.status == ComplaintStatus.CLOSED.value:
+        next_action = "Grievance closed. You may still file a formal appeal if needed."
+    elif complaint.status == ComplaintStatus.PENDING_CITIZEN.value:
+        next_action = "Awaiting citizen clarification or supporting comment."
+    elif sla_health == "OVERDUE":
+        next_action = (
+            f"SLA overdue; active under {escalation_tier_label} for priority redressal."
+        )
+    else:
+        dept_label = complaint.department.name if complaint.department else "Department"
+        next_action = f"Under review by {dept_label} ({escalation_tier_label})."
+
     return PublicTrackingOut(
         tracking_number=complaint.tracking_number,
         title=complaint.title,
@@ -1080,6 +1146,13 @@ def _build_public_tracking_response(db: Session, complaint: Complaint) -> Public
         resolution_summary=complaint.resolution_summary,
         created_at=complaint.created_at,
         updated_at=complaint.updated_at,
+        progress_pct=progress_pct,
+        current_stage=current_stage,
+        stages=stages,
+        sla_remaining_hours=sla_remaining_hours,
+        sla_health=sla_health,
+        escalation_tier_label=escalation_tier_label,
+        next_expected_action=next_action,
         timeline=timeline,
     )
 

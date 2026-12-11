@@ -30,6 +30,8 @@ from app.db.session import get_db
 from app.schemas.complaint import (
     AppealOut,
     AssignmentHistoryOut,
+    CitizenAssistRequest,
+    CitizenAssistResponse,
     CommentOut,
     ComplaintAppealCreateRequest,
     ComplaintAppealReviewRequest,
@@ -48,7 +50,7 @@ from app.schemas.complaint import (
     TriagePreviewResponse,
 )
 from app.services import complaint_service
-from app.services.triage_service import analyze_grievance_triage
+from app.services.triage_service import analyze_grievance_triage, generate_citizen_assist
 
 router = APIRouter(prefix="/complaints", tags=["Complaints & Workflows"])
 settings = get_settings()
@@ -88,6 +90,24 @@ def preview_grievance_triage(
         jurisdiction_id=payload.jurisdiction_id,
     )
     return TriagePreviewResponse.model_validate(result)
+
+
+@router.post("/ai-assist", response_model=CitizenAssistResponse)
+@limiter.limit(settings.rate_limit_default)
+def ai_citizen_assist(
+    request: Request,
+    payload: CitizenAssistRequest,
+    db: Session = Depends(get_db),
+) -> CitizenAssistResponse:
+    result = generate_citizen_assist(
+        db,
+        message=payload.message,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+        jurisdiction_id=payload.jurisdiction_id,
+        language=payload.language,
+    )
+    return CitizenAssistResponse.model_validate(result)
 
 
 @router.get("/appeals", response_model=list[AppealOut])

@@ -13,6 +13,8 @@ from sqlalchemy.orm import Session
 from app.db.base import utcnow
 from app.db.models.complaint import Complaint, ComplaintPriority, ComplaintStatus
 from app.db.models.jurisdiction import GrievanceCategory
+from app.services.gis_service import route_coordinates_to_jurisdiction
+from app.services.sla_service import resolve_sla_policy
 
 _STOPWORDS = {
     "a",
@@ -337,4 +339,219 @@ def analyze_grievance_triage(
         "matched_keywords": matched_terms,
         "urgency_reason": urgency_reason,
         "potential_duplicates": duplicates[:3],
+    }
+
+
+_CATEGORY_CHECKLISTS: dict[str, list[str]] = {
+    "DRINKING_WATER": [
+        "Mention exact street/ward and hours without supply or contamination signs",
+        "Attach a clear photo/video of the leak or discolored water if safe",
+    ],
+    "POWER_OUTAGE": [
+        "Include nearest transformer/pole number and affected household count",
+        "Report any sparking or fallen live wires as CRITICAL safety hazard",
+    ],
+    "STREET_LIGHTS": [
+        "Specify pole count, landmark, and how many nights the lights have been off",
+    ],
+    "SANITATION": [
+        "State exact dumping spot / bin location and days since last collection",
+    ],
+    "DRAINAGE": [
+        "Note whether drain is overflowing onto road or near drinking water lines",
+    ],
+    "ROADS_POTHOLES": [
+        "Include road name, approximate crater size, and proximity to schools/hospitals",
+    ],
+    "RURAL_CIVIC": [
+        "Specify village secretariat / Gram Panchayat name and service type",
+    ],
+    "REVENUE_CERT": [
+        "Include application reference number and Mandal/Tahsil office name (no Aadhaar)",
+    ],
+    "PUBLIC_HEALTH": [
+        "Mention stagnation area, mosquito breeding hotspots, or PHC/CHC unit name",
+    ],
+}
+
+
+def generate_citizen_assist(
+    db: Session,
+    *,
+    message: str,
+    latitude: float | None = None,
+    longitude: float | None = None,
+    jurisdiction_id: uuid.UUID | None = None,
+    language: str = "en",
+) -> dict:
+    """Interactive AI Citizen Assistant: answers process queries & drafts structured grievances."""
+    cleaned = message.strip()
+    lower = cleaned.lower()
+
+    # Handle general portal / SLA / tracking process queries cleanly
+    if any(k in lower for k in ("track", "otp", "claim token", "status")) and len(cleaned) < 90:
+        reply = (
+            "మీ ఫిర్యాదు స్థితిని 'Track Grievance' ట్యాబ్‌లో ట్రాకింగ్ నంబర్ + 6-అంకెల OTP "
+            "లేదా క్లెయిమ్ టోకెన్ ద్వారా చూడవచ్చు."
+            if language == "te"
+            else (
+                "You can track any grievance in the 'Track Grievance' tab using your "
+                "Tracking Number + 6-digit phone OTP or the one-time Claim Token."
+            )
+        )
+        return {
+            "reply": reply,
+            "language": language,
+            "intent": "TRACKING_HELP",
+            "draft_title": None,
+            "draft_description": None,
+            "suggested_category_id": None,
+            "suggested_category_code": None,
+            "suggested_category_name": None,
+            "suggested_department_name": None,
+            "suggested_priority": ComplaintPriority.MEDIUM.value,
+            "confidence": 0.9,
+            "estimated_ack_hours": None,
+            "estimated_resolution_hours": None,
+            "matched_jurisdiction_name": None,
+            "checklist": [
+                "Keep your Tracking Number (e.g., AP-CP-2026-XXXXXX) ready",
+                "Use the last 4 digits of your registered mobile number to request OTP",
+            ],
+            "potential_duplicates": [],
+        }
+
+    if any(k in lower for k in ("sla", "escalat", "appeal", "overdue")) and len(cleaned) < 90:
+        reply = (
+            "నిర్ణీత SLA గడువు దాటితే ఫిర్యాదు ఆటోమేటిక్‌గా L1 శాఖాధిపతి, L2 జిల్లా కలెక్టర్, "
+            "L3 రాష్ట్ర నోడల్ అధికారికి ఎస్కలేట్ అవుతుంది."
+            if language == "te"
+            else (
+                "Unresolved grievances automatically escalate across AP government tiers: "
+                "L1 Department Head -> L2 District Collector -> L3 State Nodal Officer. "
+                "After resolution, citizens can submit feedback or file an appeal."
+            )
+        )
+        return {
+            "reply": reply,
+            "language": language,
+            "intent": "SLA_APPEAL_HELP",
+            "draft_title": None,
+            "draft_description": None,
+            "suggested_category_id": None,
+            "suggested_category_code": None,
+            "suggested_category_name": None,
+            "suggested_department_name": None,
+            "suggested_priority": ComplaintPriority.MEDIUM.value,
+            "confidence": 0.9,
+            "estimated_ack_hours": None,
+            "estimated_resolution_hours": None,
+            "matched_jurisdiction_name": None,
+            "checklist": [
+                "Critical grievances default to 2h acknowledgement / 24h resolution SLA",
+                "High priority defaults to 6h acknowledgement / 48h resolution SLA",
+            ],
+            "potential_duplicates": [],
+        }
+
+    # Grievance drafting & SLA + GIS preview
+    jur_name: str | None = None
+    resolved_jur_id = jurisdiction_id
+    if latitude is not None and longitude is not None:
+        jur, _ = route_coordinates_to_jurisdiction(db, latitude=latitude, longitude=longitude)
+        if jur is not None:
+            resolved_jur_id = jur.id
+            jur_name = jur.name
+
+    triage = analyze_grievance_triage(
+        db,
+        title=cleaned[:120],
+        description=cleaned,
+        latitude=latitude,
+        longitude=longitude,
+        jurisdiction_id=resolved_jur_id,
+    )
+
+    ack_hours: int | None = None
+    res_hours: int | None = None
+    cat_code = triage["suggested_category_code"]
+    if triage["suggested_category_id"]:
+        cat_obj = db.get(GrievanceCategory, uuid.UUID(triage["suggested_category_id"]))
+        if cat_obj:
+            pol = resolve_sla_policy(
+                db,
+                department_id=cat_obj.department_id,
+                category_id=cat_obj.id,
+                jurisdiction_id=resolved_jur_id,
+                priority=triage["suggested_priority"],
+            )
+            if pol:
+                ack_hours = pol.acknowledgement_hours
+                res_hours = pol.resolution_hours
+
+    # Build concise structured draft title & description
+    cat_label = triage["suggested_category_name"] or "Civic Issue"
+    snippet = cleaned.split(".")[0][:80].strip()
+    draft_title = f"{cat_label}: {snippet}"[:180]
+    if len(cleaned) < 20:
+        draft_description = (
+            f"{cleaned}. Requesting urgent field inspection and resolution by "
+            f"{triage['suggested_department_name'] or 'the concerned department'}."
+        )
+    else:
+        draft_description = cleaned
+
+    checklist = list(
+        _CATEGORY_CHECKLISTS.get(
+            cat_code or "",
+            [
+                "Include specific landmark/ward details and duration of the issue",
+                "Attach supporting photo or PDF evidence (max 10 MB)",
+            ],
+        )
+    )
+    if not jur_name:
+        checklist.append("Pin your location on the GIS Smart Map or enter GPS coordinates")
+
+    if language == "te":
+        reply = (
+            f"సూచించిన విభాగం: {cat_label} ({triage['suggested_department_name'] or 'సంబంధిత శాఖ'}), "
+            f"ప్రాధాన్యత: {triage['suggested_priority']}. "
+            f"అంచనా SLA: {res_hours or 48} గంటలు."
+        )
+    else:
+        jur_txt = f" in {jur_name}" if jur_name else ""
+        sla_txt = (
+            f" Estimated SLA: {ack_hours}h acknowledgement / {res_hours}h resolution."
+            if ack_hours and res_hours
+            else ""
+        )
+        dup_txt = (
+            f" Found {len(triage['potential_duplicates'])} similar active grievance(s) nearby."
+            if triage["potential_duplicates"]
+            else ""
+        )
+        reply = (
+            f"Recommended routing{jur_txt}: {cat_label} -> "
+            f"{triage['suggested_department_name'] or 'Assigned Dept'} "
+            f"({triage['suggested_priority']} priority).{sla_txt}{dup_txt}"
+        )
+
+    return {
+        "reply": reply,
+        "language": language,
+        "intent": "GRIEVANCE_DRAFT",
+        "draft_title": draft_title,
+        "draft_description": draft_description,
+        "suggested_category_id": triage["suggested_category_id"],
+        "suggested_category_code": cat_code,
+        "suggested_category_name": triage["suggested_category_name"],
+        "suggested_department_name": triage["suggested_department_name"],
+        "suggested_priority": triage["suggested_priority"],
+        "confidence": triage["confidence"],
+        "estimated_ack_hours": ack_hours,
+        "estimated_resolution_hours": res_hours,
+        "matched_jurisdiction_name": jur_name,
+        "checklist": checklist,
+        "potential_duplicates": triage["potential_duplicates"],
     }

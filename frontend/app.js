@@ -8,12 +8,15 @@ const I18N = {
     appTitle: "CivicPulse AI",
     appSubtitle: "Andhra Pradesh Citizen Grievance Redressal Portal",
     navCitizen: "Citizen Portal",
+    navMap: "GIS Smart Map",
     navTrack: "Track Grievance",
     navOps: "Officer & Dept Queue",
     navAnalytics: "District & State Analytics",
     navAdmin: "Admin, GIS & Audit",
     navAuth: "Sign In / Security",
     btnSignOut: "Sign Out",
+    aiAssistTitle: "AI Citizen Assistant",
+    mapHeading: "Andhra Pradesh GIS Smart Map",
     submitHeading: "Submit a Citizen Grievance",
     submitSubtitle: "Geotagged grievances are automatically routed via GIS to your Andhra Pradesh district/ULB and department.",
     lblTitle: "Subject / Title *",
@@ -35,12 +38,15 @@ const I18N = {
     appTitle: "సివిక్‌పల్స్ AI",
     appSubtitle: "ఆంధ్రప్రదేశ్ ప్రజా ఫిర్యాదుల పరిష్కార వేదిక",
     navCitizen: "పౌర పోర్టల్",
+    navMap: "GIS స్మార్ట్ మ్యాప్",
     navTrack: "ఫిర్యాదు స్థితి",
     navOps: "అధికారి & శాఖ క్యూ",
     navAnalytics: "జిల్లా & రాష్ట్ర విశ్లేషణ",
     navAdmin: "అడ్మిన్, GIS & ఆడిట్",
     navAuth: "లాగిన్ / భద్రత",
     btnSignOut: "లాగ్ అవుట్",
+    aiAssistTitle: "AI పౌర సహాయకుడు",
+    mapHeading: "ఆంధ్రప్రదేశ్ GIS స్మార్ట్ మ్యాప్",
     submitHeading: "ప్రజా ఫిర్యాదు నమోదు చేయండి",
     submitSubtitle: "జియోట్యాగ్ చేసిన ఫిర్యాదులు GIS ద్వారా ఆటోమేటిక్‌గా మీ జిల్లా మరియు సంబంధిత శాఖకు పంపబడతాయి.",
     lblTitle: "ఫిర్యాదు శీర్షిక *",
@@ -70,6 +76,9 @@ const state = {
   mfaChallengeToken: "",
   selectedComplaintId: null,
   selectedCitizenComplaintId: null,
+  notifCategory: "",
+  pickedMapCoords: null,
+  currentLang: "en",
 };
 
 let refreshInFlight = null;
@@ -627,22 +636,33 @@ async function loadCitizenComplaints() {
 async function loadNotifications() {
   if (!state.user) return;
   try {
-    const items = await apiFetch("/notifications");
+    const digest = await apiFetch("/notifications/smart-digest");
     const container = $("notifications-list");
     clearElement(container);
-    const unread = items.filter((i) => !i.is_read).length;
-    $("unread-notif-count").textContent = String(unread);
-    $("btn-mark-all-read").classList.toggle("hidden", unread === 0);
+    $("unread-notif-count").textContent = String(digest.total_unread || 0);
+    $("notif-digest-summary").textContent = digest.digest_summary || "";
+    $("btn-mark-all-read").classList.toggle("hidden", (digest.total_unread || 0) === 0);
+    $("btn-clear-cat-notif").classList.toggle(
+      "hidden",
+      !state.notifCategory || (digest.unread_by_category?.[state.notifCategory] || 0) === 0
+    );
 
+    const items = (digest.items || []).filter(
+      (i) => !state.notifCategory || i.smart_category === state.notifCategory
+    );
     if (!items.length) {
-      container.appendChild(makeEl("p", "muted", "No notifications."));
+      container.appendChild(makeEl("p", "muted small", "No notifications in this category."));
       return;
     }
-    items.slice(0, 10).forEach((n) => {
+    items.slice(0, 12).forEach((n) => {
       const card = makeEl("div", "list-item");
-      const title = makeEl("strong", "", `${n.subject}${n.is_read ? "" : " (Unread)"}`);
-      card.appendChild(title);
-      card.appendChild(makeEl("div", "small", n.body));
+      const topRow = makeEl("div", "inline-actions");
+      const badgeCls =
+        n.urgency === "HIGH" ? "badge badge-danger" : n.urgency === "MEDIUM" ? "badge badge-warn" : "badge";
+      topRow.appendChild(makeEl("span", badgeCls, `${n.smart_category} • ${n.urgency}`));
+      topRow.appendChild(makeEl("strong", "", `${n.subject}${n.is_read ? "" : " (Unread)"}`));
+      card.appendChild(topRow);
+      card.appendChild(makeEl("div", "small top-gap", n.body));
       if (!n.is_read) {
         const readBtn = makeEl("button", "btn btn-secondary btn-sm top-gap", "Mark Read");
         readBtn.type = "button";
@@ -667,24 +687,231 @@ function renderTrackingResult(data) {
   const box = $("tracking-result");
   clearElement(box);
   box.classList.remove("hidden");
-  box.appendChild(makeEl("h3", "", `${data.tracking_number}: ${data.title}`));
+
+  const hdr = makeEl("div", "card-header-row");
+  hdr.appendChild(makeEl("h3", "", `${data.tracking_number}: ${data.title}`));
+  const slaCls =
+    data.sla_health === "OVERDUE"
+      ? "badge badge-danger"
+      : data.sla_health === "WARNING"
+        ? "badge badge-warn"
+        : "badge badge-ok";
+  hdr.appendChild(makeEl("span", slaCls, `SLA: ${data.sla_health || "ON_TRACK"}`));
+  box.appendChild(hdr);
+
+  // 5-stage visual stepper
+  const stepper = makeEl("div", "stepper");
+  (data.stages || []).forEach((st) => {
+    const cls = `step-pill${st.completed ? " done" : ""}${st.current ? " current" : ""}`;
+    stepper.appendChild(makeEl("div", cls, st.name));
+  });
+  box.appendChild(stepper);
+
+  const track = makeEl("div", "bar-track");
+  const fill = makeEl("div", "bar-fill");
+  fill.style.width = `${data.progress_pct || 0}%`;
+  track.appendChild(fill);
+  box.appendChild(track);
+
+  const remText =
+    data.sla_remaining_hours !== null && data.sla_remaining_hours !== undefined
+      ? data.sla_remaining_hours >= 0
+        ? `${data.sla_remaining_hours}h remaining`
+        : `${Math.abs(data.sla_remaining_hours)}h overdue`
+      : "N/A";
   box.appendChild(
     makeEl(
       "p",
-      "",
-      `Status: ${data.status} | Priority: ${data.priority} | Department: ${data.department_name || "N/A"} | Jurisdiction: ${data.jurisdiction_name || "N/A"}`
+      "small top-gap",
+      `Progress: ${data.progress_pct || 0}% (${data.current_stage || data.status}) | Priority: ${data.priority} | Dept: ${data.department_name || "N/A"} | Jurisdiction: ${data.jurisdiction_name || "N/A"} | SLA Window: ${remText}`
+    )
+  );
+  box.appendChild(
+    makeEl(
+      "div",
+      "list-item small",
+      `Handling Tier: ${data.escalation_tier_label || "Officer"} — ${data.next_expected_action || ""}`
     )
   );
   if (data.resolution_summary) {
-    box.appendChild(makeEl("p", "", `Resolution: ${data.resolution_summary}`));
+    box.appendChild(makeEl("p", "small top-gap", `Resolution: ${data.resolution_summary}`));
   }
-  const ul = makeEl("ul", "");
+  const ul = makeEl("ul", "timeline-list top-gap");
   (data.timeline || []).forEach((step) => {
     ul.appendChild(
-      makeEl("li", "small", `${step.timestamp} — ${step.to_status}: ${step.remarks || ""}`)
+      makeEl(
+        "li",
+        "small",
+        `${new Date(step.timestamp).toLocaleString()} — ${step.to_status}: ${step.remarks || ""}`
+      )
     );
   });
   box.appendChild(ul);
+}
+
+async function loadSmartMap() {
+  const svg = $("gis-svg-map");
+  if (!svg) return;
+  try {
+    const data = await apiFetch("/gis/map-data");
+    clearElement(svg);
+
+    const NS = "http://www.w3.org/2000/svg";
+    const W = 640;
+    const H = 460;
+    const pad = 24;
+    const b = data.bounds || { min_lat: 12.6, max_lat: 19.2, min_lon: 76.7, max_lon: 84.8 };
+    const spanLon = Math.max(0.01, b.max_lon - b.min_lon);
+    const spanLat = Math.max(0.01, b.max_lat - b.min_lat);
+
+    const proj = (lon, lat) => {
+      const x = pad + ((lon - b.min_lon) / spanLon) * (W - pad * 2);
+      const y = H - pad - ((lat - b.min_lat) / spanLat) * (H - pad * 2);
+      return [x, y];
+    };
+    const invProj = (x, y) => {
+      const lon = b.min_lon + ((x - pad) / (W - pad * 2)) * spanLon;
+      const lat = b.min_lat + ((H - pad - y) / (H - pad * 2)) * spanLat;
+      return [lat, lon];
+    };
+
+    const layerFilter = $("map-level-filter").value;
+    const polys = (data.polygons || []).filter(
+      (p) => layerFilter === "ALL" || p.level === layerFilter || p.level === "STATE"
+    );
+
+    const renderRing = (ring) =>
+      ring
+        .map((pt, idx) => {
+          const [x, y] = proj(pt[0], pt[1]);
+          return `${idx === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+        })
+        .join(" ") + " Z";
+
+    polys.forEach((poly) => {
+      if (!poly.geometry) return;
+      const geom = poly.geometry;
+      let d = "";
+      if (geom.type === "Polygon") {
+        d = (geom.coordinates || []).map(renderRing).join(" ");
+      } else if (geom.type === "MultiPolygon") {
+        d = (geom.coordinates || [])
+          .map((pCoords) => pCoords.map(renderRing).join(" "))
+          .join(" ");
+      }
+      if (!d) return;
+
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("d", d);
+      const intensity = Math.min(0.65, 0.1 + (poly.open_complaints || 0) * 0.08);
+      path.setAttribute(
+        "fill",
+        poly.level === "STATE" ? "rgba(15, 118, 110, 0.06)" : `rgba(15, 118, 110, ${intensity})`
+      );
+      path.setAttribute("stroke", poly.level === "STATE" ? "#0b2545" : "#0f766e");
+      path.setAttribute("stroke-width", poly.level === "STATE" ? "2" : "1.4");
+      path.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const insp = $("map-inspector");
+        clearElement(insp);
+        insp.appendChild(makeEl("strong", "", `${poly.name} (${poly.code})`));
+        insp.appendChild(
+          makeEl(
+            "div",
+            "small muted",
+            `Level: ${poly.level} • ${poly.is_authoritative ? "Authoritative" : "Synthetic Dev"}`
+          )
+        );
+        insp.appendChild(
+          makeEl(
+            "div",
+            "small top-gap",
+            `Total: ${poly.total_complaints} | Open: ${poly.open_complaints} | Overdue: ${poly.overdue_complaints}`
+          )
+        );
+        if (poly.centroid_lat && poly.centroid_lon) {
+          pickMapCoordinate(poly.centroid_lat, poly.centroid_lon);
+        }
+      });
+      svg.appendChild(path);
+
+      if (poly.centroid_lat && poly.centroid_lon && poly.level !== "STATE") {
+        const [cx, cy] = proj(poly.centroid_lon, poly.centroid_lat);
+        const lbl = document.createElementNS(NS, "text");
+        lbl.setAttribute("x", cx.toFixed(1));
+        lbl.setAttribute("y", cy.toFixed(1));
+        lbl.setAttribute("text-anchor", "middle");
+        lbl.setAttribute("font-size", "10");
+        lbl.setAttribute("fill", "#0b2545");
+        lbl.textContent = poly.code;
+        svg.appendChild(lbl);
+      }
+    });
+
+    (data.hotspots || []).forEach((hs) => {
+      const [hx, hy] = proj(hs.longitude, hs.latitude);
+      const circle = document.createElementNS(NS, "circle");
+      circle.setAttribute("cx", hx.toFixed(1));
+      circle.setAttribute("cy", hy.toFixed(1));
+      circle.setAttribute("r", hs.is_overdue || hs.priority === "CRITICAL" ? "6.5" : "5");
+      const color =
+        hs.status === "RESOLVED" || hs.status === "CLOSED"
+          ? "#16a34a"
+          : hs.is_overdue || hs.priority === "CRITICAL"
+            ? "#dc2626"
+            : "#d97706";
+      circle.setAttribute("fill", color);
+      circle.setAttribute("stroke", "#ffffff");
+      circle.setAttribute("stroke-width", "1.5");
+      circle.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const insp = $("map-inspector");
+        clearElement(insp);
+        insp.appendChild(makeEl("strong", "", `${hs.tracking_number} — ${hs.title}`));
+        insp.appendChild(
+          makeEl(
+            "div",
+            "small",
+            `Status: ${hs.status} | Priority: ${hs.priority}${hs.is_overdue ? " (OVERDUE)" : ""}`
+          )
+        );
+        insp.appendChild(
+          makeEl(
+            "div",
+            "small muted",
+            `Dept: ${hs.department_name || "N/A"} | Jurisdiction: ${hs.jurisdiction_name || "N/A"} (${hs.latitude}, ${hs.longitude})`
+          )
+        );
+      });
+      svg.appendChild(circle);
+    });
+
+    svg.onclick = (ev) => {
+      const rect = svg.getBoundingClientRect();
+      const sx = ((ev.clientX - rect.left) / rect.width) * W;
+      const sy = ((ev.clientY - rect.top) / rect.height) * H;
+      const [lat, lon] = invProj(sx, sy);
+      pickMapCoordinate(lat, lon);
+    };
+  } catch (err) {
+    showBanner(`Unable to load GIS Smart Map: ${err.message}`, true);
+  }
+}
+
+async function pickMapCoordinate(lat, lon) {
+  const fLat = Number(lat.toFixed(5));
+  const fLon = Number(lon.toFixed(5));
+  state.pickedMapCoords = { lat: fLat, lon: fLon };
+  $("map-picked-coords").classList.remove("hidden");
+  $("map-picked-text").textContent = `Selected Coordinates: ${fLat}, ${fLon} (resolving GIS...)`;
+  try {
+    const res = await apiFetch(`/gis/lookup?lat=${fLat}&lon=${fLon}`);
+    $("map-picked-text").textContent = res.matched
+      ? `Coordinates (${fLat}, ${fLon}) -> ${res.jurisdiction.name} [${res.jurisdiction.level}] (${res.method})`
+      : `Coordinates (${fLat}, ${fLon}) -> Outside configured boundary polygons`;
+  } catch {
+    // Non-fatal
+  }
 }
 
 async function openOpsComplaintDetail(complaintId) {
@@ -862,10 +1089,11 @@ function renderBarChart(container, entries) {
 
 async function loadAnalytics() {
   try {
-    const data = await apiFetch("/analytics/dashboard");
+    const data = await apiFetch("/analytics/advanced");
     const kpiGrid = $("kpi-cards");
     clearElement(kpiGrid);
     const cards = [
+      ["Health Score", `${data.governance_health_score ?? 100}/100`],
       ["Total Grievances", data.total_complaints],
       ["Open", data.open_complaints],
       ["Resolved", data.resolved_complaints],
@@ -893,6 +1121,58 @@ async function loadAnalytics() {
       $("status-bars"),
       statusEntries.length ? statusEntries : [["No Data", 0]]
     );
+
+    const trendEntries = (data.daily_trend || [])
+      .slice(-7)
+      .map((d) => [d.date.slice(5), d.submitted]);
+    renderBarChart($("trend-bars"), trendEntries.length ? trendEntries : [["No Data", 0]]);
+
+    const mixEntries = [
+      ...Object.entries(data.by_channel || {}).map(([k, v]) => [`Channel: ${k}`, v]),
+      ...Object.entries(data.by_priority || {}).map(([k, v]) => [`Priority: ${k}`, v]),
+    ];
+    renderBarChart($("channel-bars"), mixEntries.length ? mixEntries : [["No Data", 0]]);
+
+    const lbBody = $("officer-leaderboard-tbody");
+    clearElement(lbBody);
+    (data.officer_leaderboard || []).forEach((o) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(makeEl("td", "", o.officer_name));
+      tr.appendChild(makeEl("td", "", o.assigned));
+      tr.appendChild(makeEl("td", "", o.resolved));
+      tr.appendChild(makeEl("td", "", o.overdue));
+      tr.appendChild(makeEl("td", "", `${o.resolution_rate_pct}%`));
+      lbBody.appendChild(tr);
+    });
+
+    const wBody = $("watchlist-tbody");
+    clearElement(wBody);
+    (data.at_risk_watchlist || []).forEach((w) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(makeEl("td", "", w.tracking_number));
+      tr.appendChild(makeEl("td", "", w.priority));
+      tr.appendChild(makeEl("td", "", `L${w.escalation_level}`));
+      tr.appendChild(
+        makeEl(
+          "td",
+          "",
+          w.sla_remaining_hours !== null && w.sla_remaining_hours !== undefined
+            ? `${w.sla_remaining_hours}h`
+            : "-"
+        )
+      );
+      const td = document.createElement("td");
+      const btn = makeEl("button", "btn btn-secondary btn-sm", "Inspect");
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        switchView("operations");
+        loadOpsQueue();
+        openOpsComplaintDetail(w.id);
+      });
+      td.appendChild(btn);
+      tr.appendChild(td);
+      wBody.appendChild(tr);
+    });
 
     const dBody = $("dept-perf-tbody");
     clearElement(dBody);
@@ -962,6 +1242,7 @@ function wireEvents() {
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       switchView(btn.dataset.view);
+      if (btn.dataset.view === "map") loadSmartMap();
       if (btn.dataset.view === "operations") loadOpsQueue();
       if (btn.dataset.view === "analytics") loadAnalytics();
       if (btn.dataset.view === "admin") {
@@ -973,11 +1254,95 @@ function wireEvents() {
   });
 
   $("lang-select").addEventListener("change", (e) => {
+    state.currentLang = e.target.value;
     const dict = I18N[e.target.value] || I18N.en;
     document.querySelectorAll("[data-i18n]").forEach((el) => {
       const k = el.dataset.i18n;
       if (dict[k]) el.textContent = dict[k];
     });
+  });
+
+  const runAiAssist = async (promptText) => {
+    const msg = (promptText || $("ai-assist-input").value).trim();
+    if (msg.length < 3) {
+      showBanner("Please enter a question or describe your grievance.", true);
+      return;
+    }
+    try {
+      const res = await apiFetch("/complaints/ai-assist", {
+        method: "POST",
+        body: JSON.stringify({
+          message: msg,
+          latitude: $("c-lat").value ? Number($("c-lat").value) : null,
+          longitude: $("c-lon").value ? Number($("c-lon").value) : null,
+          jurisdiction_id: $("c-jurisdiction").value || null,
+          language: state.currentLang || "en",
+        }),
+      });
+      const out = $("ai-assist-output");
+      clearElement(out);
+      out.classList.remove("hidden");
+      out.appendChild(makeEl("strong", "", res.reply));
+      if (res.checklist && res.checklist.length) {
+        const ul = makeEl("ul", "timeline-list top-gap");
+        res.checklist.forEach((item) => ul.appendChild(makeEl("li", "small", item)));
+        out.appendChild(ul);
+      }
+      if (res.draft_title && res.suggested_category_id) {
+        const fillBtn = makeEl("button", "btn btn-primary btn-sm top-gap", "Auto-Fill Grievance Form");
+        fillBtn.type = "button";
+        fillBtn.addEventListener("click", () => {
+          $("c-title").value = res.draft_title;
+          $("c-desc").value = res.draft_description || msg;
+          $("c-category").value = res.suggested_category_id;
+          $("c-priority").value = res.suggested_priority;
+          showBanner("AI draft applied to the grievance form.");
+        });
+        out.appendChild(fillBtn);
+      }
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  };
+
+  $("btn-ai-assist").addEventListener("click", () => runAiAssist());
+  document.querySelectorAll(".ai-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      $("ai-assist-input").value = chip.dataset.prompt;
+      runAiAssist(chip.dataset.prompt);
+    });
+  });
+
+  document.querySelectorAll(".notif-cat-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.notifCategory = btn.dataset.cat || "";
+      document.querySelectorAll(".notif-cat-btn").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+      });
+      loadNotifications();
+    });
+  });
+
+  $("btn-clear-cat-notif").addEventListener("click", async () => {
+    if (!state.notifCategory) return;
+    try {
+      await apiFetch(`/notifications/mark-category-read?category=${encodeURIComponent(state.notifCategory)}`, {
+        method: "POST",
+      });
+      loadNotifications();
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
+  $("btn-refresh-map").addEventListener("click", loadSmartMap);
+  $("map-level-filter").addEventListener("change", loadSmartMap);
+  $("btn-use-map-coords").addEventListener("click", () => {
+    if (!state.pickedMapCoords) return;
+    $("c-lat").value = state.pickedMapCoords.lat;
+    $("c-lon").value = state.pickedMapCoords.lon;
+    switchView("citizen");
+    showBanner(`Applied coordinates (${state.pickedMapCoords.lat}, ${state.pickedMapCoords.lon}) to grievance form.`);
   });
 
   $("btn-ai-triage").addEventListener("click", async () => {
