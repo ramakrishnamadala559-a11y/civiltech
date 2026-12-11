@@ -458,30 +458,57 @@ async function loadReferenceData() {
       catSelect.appendChild(opt);
     });
 
+    function populateJurisdictionSelect(selectEl, defaultLabel) {
+      clearElement(selectEl);
+      const defaultOpt = makeEl("option", "", defaultLabel);
+      defaultOpt.value = "";
+      selectEl.appendChild(defaultOpt);
+
+      const districts = jurisdictions
+        .filter((j) => j.level === "DISTRICT")
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const locals = jurisdictions
+        .filter((j) => ["ULB", "MANDAL", "WARD_SECRETARIAT"].includes(j.level))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const states = jurisdictions
+        .filter((j) => j.level === "STATE")
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+      const appendGroup = (label, items, formatter) => {
+        if (!items.length) return;
+        const grp = makeEl("optgroup", "");
+        grp.label = label;
+        items.forEach((j) => {
+          const opt = makeEl("option", "", formatter(j));
+          opt.value = j.id;
+          grp.appendChild(opt);
+        });
+        selectEl.appendChild(grp);
+      };
+
+      appendGroup(
+        `Andhra Pradesh Districts (${districts.length})`,
+        districts,
+        (j) => (j.name_te ? `${j.name} (${j.name_te})` : j.name)
+      );
+      appendGroup(
+        "Municipalities / Mandals / Ward Secretariats",
+        locals,
+        (j) => `${j.name} [${j.level}]`
+      );
+      appendGroup("State Level", states, (j) => `${j.name} [${j.level}]`);
+    }
+
     const jurSelect = $("c-jurisdiction");
-    clearElement(jurSelect);
-    const defaultOpt = makeEl("option", "", "-- Auto-route via GPS or select --");
-    defaultOpt.value = "";
-    jurSelect.appendChild(defaultOpt);
+    populateJurisdictionSelect(jurSelect, "-- Auto-route via GPS or select district --");
 
     const uoJur = $("uo-jur");
-    clearElement(uoJur);
-    const uoJurDef = makeEl("option", "", "-- Default / State --");
-    uoJurDef.value = "";
-    uoJur.appendChild(uoJurDef);
+    populateJurisdictionSelect(uoJur, "-- Default / State --");
 
     const jurDir = $("jurisdictions-directory");
     clearElement(jurDir);
 
     jurisdictions.forEach((j) => {
-      const opt = makeEl("option", "", `${j.name} [${j.level}]`);
-      opt.value = j.id;
-      jurSelect.appendChild(opt);
-
-      const opt2 = makeEl("option", "", `${j.name} [${j.level}]`);
-      opt2.value = j.id;
-      uoJur.appendChild(opt2);
-
       const row = makeEl("div", "list-item small");
       row.appendChild(
         makeEl(

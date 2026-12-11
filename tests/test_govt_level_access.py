@@ -61,7 +61,7 @@ def test_access_profile_and_govt_tier_provisioning_boundaries(
     nodal_prof = client.get("/api/v1/auth/access-profile", headers=h_nodal).json()
     assert nodal_prof["government_level"] == "STATE"
     assert nodal_prof["government_tier_rank"] == 4
-    assert nodal_prof["scoped_jurisdiction_count"] == 5
+    assert nodal_prof["scoped_jurisdiction_count"] == 30
 
     rws = db_session.execute(select(Department).where(Department.code == "RWS")).scalar_one()
     vmc = db_session.execute(

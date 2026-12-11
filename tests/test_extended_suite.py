@@ -286,6 +286,13 @@ def test_photo_ai_duplicates_officer_score_automation_reports_and_feedback(
     assert rep_csv.status_code == 200
     assert "tracking_number" in rep_csv.text
 
+    # All 28 AP districts seeded & grouped in frontend select
+    districts_res = client.get("/api/v1/jurisdictions?level=DISTRICT")
+    assert districts_res.status_code == 200
+    district_codes = {d["code"] for d in districts_res.json()}
+    assert len(district_codes) == 28
+    assert {"AP-GNT", "AP-NTR", "AP-VSP", "AP-TPT", "AP-MKP", "AP-PLV"}.issubset(district_codes)
+
     # Frontend DOM & script checks
     html = client.get("/").text
     for marker in (
@@ -301,4 +308,5 @@ def test_photo_ai_duplicates_officer_score_automation_reports_and_feedback(
     assert "SpeechRecognition" in js
     assert "whatsapp/simulate" in js
     assert "ai-analyze" in js
+    assert "populateJurisdictionSelect" in js
     assert "innerHTML" not in js.replace("Zero-innerHTML", "")
