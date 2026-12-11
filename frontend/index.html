@@ -20,12 +20,12 @@
       </div>
 
       <nav class="top-nav" aria-label="Primary navigation">
-        <button type="button" class="nav-btn active" data-view="citizen" id="nav-citizen">Citizen Portal</button>
-        <button type="button" class="nav-btn" data-view="track" id="nav-track">Track Grievance</button>
-        <button type="button" class="nav-btn hidden" data-view="operations" id="nav-operations">Officer &amp; Dept Queue</button>
-        <button type="button" class="nav-btn hidden" data-view="analytics" id="nav-analytics">District &amp; State Analytics</button>
-        <button type="button" class="nav-btn hidden" data-view="admin" id="nav-admin">Admin, GIS &amp; Audit</button>
-        <button type="button" class="nav-btn" data-view="auth" id="nav-auth">Sign In / Security</button>
+        <button type="button" class="nav-btn active" data-view="citizen" id="nav-citizen" data-i18n="navCitizen">Citizen Portal</button>
+        <button type="button" class="nav-btn" data-view="track" id="nav-track" data-i18n="navTrack">Track Grievance</button>
+        <button type="button" class="nav-btn hidden" data-view="operations" id="nav-operations" data-i18n="navOps">Officer &amp; Dept Queue</button>
+        <button type="button" class="nav-btn hidden" data-view="analytics" id="nav-analytics" data-i18n="navAnalytics">District &amp; State Analytics</button>
+        <button type="button" class="nav-btn hidden" data-view="admin" id="nav-admin" data-i18n="navAdmin">Admin, GIS &amp; Audit</button>
+        <button type="button" class="nav-btn" data-view="auth" id="nav-auth" data-i18n="navAuth">Sign In / Security</button>
         <select id="lang-select" aria-label="Language selector" class="lang-select">
           <option value="en">English</option>
           <option value="te">తెలుగు</option>
@@ -42,7 +42,7 @@
         <button type="button" id="btn-refresh-notifications" class="btn btn-secondary btn-sm">
           Notifications (<span id="unread-notif-count">0</span>)
         </button>
-        <button type="button" id="btn-logout" class="btn btn-danger btn-sm">Sign Out</button>
+        <button type="button" id="btn-logout" class="btn btn-danger btn-sm" data-i18n="btnSignOut">Sign Out</button>
       </div>
     </div>
 
@@ -51,12 +51,23 @@
       <div class="grid-2">
         <article class="card">
           <h2 id="heading-citizen" data-i18n="submitHeading">Submit a Citizen Grievance</h2>
-          <p class="muted">Geotagged grievances are automatically routed via GIS to your Andhra Pradesh district/ULB and department.</p>
+          <p class="muted" data-i18n="submitSubtitle">Geotagged grievances are automatically routed via GIS to your Andhra Pradesh district/ULB and department.</p>
           <form id="complaint-form" class="stack-form">
-            <label for="c-category">Grievance Category *
+            <label for="c-title"><span data-i18n="lblTitle">Subject / Title *</span>
+              <input id="c-title" type="text" required minlength="5" maxlength="200" placeholder="e.g., Drinking water pipeline leak near Ward 14" />
+            </label>
+            <label for="c-desc"><span data-i18n="lblDesc">Detailed Description *</span>
+              <textarea id="c-desc" rows="4" required minlength="15" maxlength="5000" placeholder="Describe the issue, landmark, and duration..."></textarea>
+            </label>
+            <div class="inline-actions">
+              <button type="button" id="btn-ai-triage" class="btn btn-secondary btn-sm" data-i18n="btnAiTriage">AI Auto-Triage &amp; Duplicate Check</button>
+            </div>
+            <div id="ai-triage-result" class="triage-box hidden" aria-live="polite"></div>
+
+            <label for="c-category"><span data-i18n="lblCategory">Grievance Category *</span>
               <select id="c-category" required></select>
             </label>
-            <label for="c-priority">Urgency Priority
+            <label for="c-priority"><span data-i18n="lblPriority">Urgency Priority</span>
               <select id="c-priority">
                 <option value="">Use Category Default</option>
                 <option value="LOW">Low</option>
@@ -64,12 +75,6 @@
                 <option value="HIGH">High</option>
                 <option value="CRITICAL">Critical</option>
               </select>
-            </label>
-            <label for="c-title">Subject / Title *
-              <input id="c-title" type="text" required minlength="5" maxlength="200" placeholder="e.g., Drinking water pipeline leak near Ward 14" />
-            </label>
-            <label for="c-desc">Detailed Description *
-              <textarea id="c-desc" rows="4" required minlength="15" maxlength="5000" placeholder="Describe the issue, landmark, and duration..."></textarea>
             </label>
             <div class="grid-2-compact">
               <label for="c-lat">Latitude (optional)
@@ -105,16 +110,73 @@
               <input id="c-anon" type="checkbox" />
               <span>Keep my name private on public/officer displays</span>
             </label>
-            <button type="submit" class="btn btn-primary">Submit Grievance</button>
+            <button type="submit" class="btn btn-primary" data-i18n="btnSubmitGrievance">Submit Grievance</button>
           </form>
           <div id="complaint-receipt" class="receipt-box hidden" role="region" aria-label="Submission Receipt"></div>
         </article>
 
         <article class="card">
-          <h2>My Submitted Grievances &amp; Notifications</h2>
+          <h2 data-i18n="myGrievancesHeading">My Submitted Grievances &amp; Notifications</h2>
           <p class="muted">Sign in to view your full grievance history, upload evidence, file appeals, and submit resolution feedback.</p>
           <div id="citizen-complaints-list" class="list-stack"></div>
-          <h3>In-App Notifications</h3>
+
+          <div id="citizen-detail-panel" class="detail-drawer hidden top-gap" role="region" aria-label="Selected Grievance Details">
+            <div class="card-header-row">
+              <h3 id="cit-detail-title">Grievance Details</h3>
+              <button type="button" id="btn-close-cit-detail" class="btn btn-secondary btn-sm">Close</button>
+            </div>
+            <div id="cit-detail-meta" class="small muted"></div>
+            <p id="cit-detail-desc"></p>
+
+            <h4>Status Timeline</h4>
+            <ul id="cit-detail-timeline" class="timeline-list"></ul>
+
+            <h4>Evidence Attachments</h4>
+            <div id="cit-evidence-list" class="list-stack"></div>
+            <form id="cit-evidence-form" class="inline-actions top-gap">
+              <input id="cit-evidence-file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.mp4" required aria-label="Upload evidence file" />
+              <button type="submit" class="btn btn-secondary btn-sm">Upload Evidence</button>
+            </form>
+
+            <h4 class="top-gap">Comments</h4>
+            <div id="cit-comments-list" class="list-stack"></div>
+            <form id="cit-comment-form" class="stack-form top-gap">
+              <label for="cit-comment-body">Add Public Comment
+                <textarea id="cit-comment-body" rows="2" minlength="2" maxlength="2000" required placeholder="Provide additional clarification..."></textarea>
+              </label>
+              <button type="submit" class="btn btn-secondary btn-sm">Post Comment</button>
+            </form>
+
+            <form id="cit-feedback-form" class="stack-form top-gap hidden">
+              <h4>Submit Resolution Feedback</h4>
+              <label for="cit-rating">Rating (1-5)
+                <select id="cit-rating" required>
+                  <option value="5">5 - Excellent</option>
+                  <option value="4">4 - Good</option>
+                  <option value="3">3 - Average</option>
+                  <option value="2">2 - Poor</option>
+                  <option value="1">1 - Unsatisfactory</option>
+                </select>
+              </label>
+              <label for="cit-feedback-text">Feedback Notes
+                <textarea id="cit-feedback-text" rows="2" maxlength="1500" placeholder="Share feedback on resolution quality..."></textarea>
+              </label>
+              <button type="submit" class="btn btn-primary btn-sm">Submit Feedback</button>
+            </form>
+
+            <form id="cit-appeal-form" class="stack-form top-gap hidden">
+              <h4>File an Appeal</h4>
+              <label for="cit-appeal-reason">Appeal Reason (min 10 chars)
+                <textarea id="cit-appeal-reason" rows="2" minlength="10" maxlength="3000" required placeholder="Explain why resolution is incomplete or contested..."></textarea>
+              </label>
+              <button type="submit" class="btn btn-danger btn-sm">Submit Appeal</button>
+            </form>
+          </div>
+
+          <div class="card-header-row top-gap">
+            <h3>In-App Notifications</h3>
+            <button type="button" id="btn-mark-all-read" class="btn btn-secondary btn-sm hidden">Mark All Read</button>
+          </div>
           <div id="notifications-list" class="list-stack"></div>
         </article>
       </div>
@@ -124,7 +186,7 @@
     <section id="view-track" class="view-section hidden" aria-labelledby="heading-track">
       <div class="grid-2">
         <article class="card">
-          <h2 id="heading-track">Track via Verified OTP</h2>
+          <h2 id="heading-track" data-i18n="trackOtpHeading">Track via Verified OTP</h2>
           <form id="track-otp-req-form" class="stack-form">
             <label for="t-otp-number">Tracking Number *
               <input id="t-otp-number" type="text" required placeholder="AP-CP-2026-XXXXXX" />
@@ -143,7 +205,7 @@
         </article>
 
         <article class="card">
-          <h2>Track via Secure Claim Token</h2>
+          <h2 data-i18n="trackClaimHeading">Track via Secure Claim Token</h2>
           <form id="track-claim-form" class="stack-form">
             <label for="t-claim-number">Tracking Number *
               <input id="t-claim-number" type="text" required placeholder="AP-CP-2026-XXXXXX" />
@@ -162,17 +224,30 @@
     <section id="view-operations" class="view-section hidden" aria-labelledby="heading-ops">
       <article class="card">
         <div class="card-header-row">
-          <h2 id="heading-ops">Officer &amp; Department Queue</h2>
+          <h2 id="heading-ops" data-i18n="opsHeading">Officer &amp; Department Queue</h2>
           <div class="inline-actions">
+            <input id="ops-search-q" type="search" placeholder="Search tracking # or title..." aria-label="Search grievances" class="search-input" />
             <select id="ops-filter-status" aria-label="Filter by status">
               <option value="">All Statuses</option>
               <option value="SUBMITTED">Submitted</option>
               <option value="ASSIGNED">Assigned</option>
               <option value="IN_PROGRESS">In Progress</option>
+              <option value="PENDING_CITIZEN">Pending Citizen</option>
               <option value="ESCALATED">Escalated</option>
               <option value="RESOLVED">Resolved</option>
               <option value="REOPENED">Reopened</option>
             </select>
+            <select id="ops-filter-priority" aria-label="Filter by priority">
+              <option value="">All Priorities</option>
+              <option value="CRITICAL">Critical</option>
+              <option value="HIGH">High</option>
+              <option value="MEDIUM">Medium</option>
+              <option value="LOW">Low</option>
+            </select>
+            <label class="checkbox-row small" for="ops-filter-overdue">
+              <input id="ops-filter-overdue" type="checkbox" />
+              <span>Overdue</span>
+            </label>
             <button type="button" id="btn-load-ops-queue" class="btn btn-primary btn-sm">Refresh Queue</button>
           </div>
         </div>
@@ -197,7 +272,8 @@
 
       <article id="ops-detail-panel" class="card hidden top-gap">
         <h3>Grievance Action Panel: <span id="ops-selected-tracking"></span></h3>
-        <div class="grid-2">
+        <div id="ops-complaint-summary" class="list-item"></div>
+        <div class="grid-2 top-gap">
           <form id="ops-status-form" class="stack-form">
             <label for="ops-new-status">Update Status
               <select id="ops-new-status">
@@ -215,20 +291,62 @@
             <button type="submit" class="btn btn-primary btn-sm">Update Status</button>
           </form>
 
-          <form id="ops-escalate-form" class="stack-form">
-            <label for="ops-escalate-reason">Manual Escalation Reason
-              <input id="ops-escalate-reason" type="text" minlength="5" required placeholder="Reason for escalation" />
-            </label>
-            <button type="submit" class="btn btn-danger btn-sm">Escalate Grievance</button>
-          </form>
+          <div class="stack-form">
+            <form id="ops-escalate-form" class="stack-form">
+              <label for="ops-escalate-reason">Manual Escalation Reason
+                <input id="ops-escalate-reason" type="text" minlength="5" required placeholder="Reason for escalation" />
+              </label>
+              <button type="submit" class="btn btn-danger btn-sm">Escalate Grievance</button>
+            </form>
+
+            <form id="ops-assign-form" class="stack-form top-gap hidden">
+              <label for="ops-assign-officer">Assign / Reassign Officer
+                <select id="ops-assign-officer" required></select>
+              </label>
+              <label for="ops-assign-reason">Assignment Reason
+                <input id="ops-assign-reason" type="text" minlength="3" required placeholder="Workload / jurisdiction routing" />
+              </label>
+              <button type="submit" class="btn btn-secondary btn-sm">Assign Officer</button>
+            </form>
+          </div>
         </div>
+
+        <div class="grid-2 top-gap">
+          <div>
+            <h4>Comments &amp; Internal Officer Notes</h4>
+            <div id="ops-comments-list" class="list-stack"></div>
+            <form id="ops-comment-form" class="stack-form top-gap">
+              <label for="ops-comment-body">Add Comment
+                <textarea id="ops-comment-body" rows="2" minlength="2" required></textarea>
+              </label>
+              <label class="checkbox-row" for="ops-comment-internal">
+                <input id="ops-comment-internal" type="checkbox" />
+                <span>Internal officer note (hidden from citizen)</span>
+              </label>
+              <button type="submit" class="btn btn-secondary btn-sm">Post Note</button>
+            </form>
+          </div>
+          <div>
+            <h4>Evidence &amp; Status History</h4>
+            <div id="ops-evidence-list" class="list-stack"></div>
+            <ul id="ops-timeline-list" class="timeline-list top-gap"></ul>
+          </div>
+        </div>
+      </article>
+
+      <article id="ops-appeals-card" class="card hidden top-gap">
+        <div class="card-header-row">
+          <h3>Appeals Review Queue</h3>
+          <button type="button" id="btn-load-appeals" class="btn btn-secondary btn-sm">Load Appeals</button>
+        </div>
+        <div id="ops-appeals-list" class="list-stack"></div>
       </article>
     </section>
 
     <!-- VIEW 4: DISTRICT / STATE ANALYTICS -->
     <section id="view-analytics" class="view-section hidden" aria-labelledby="heading-analytics">
       <div class="card-header-row">
-        <h2 id="heading-analytics">Performance Monitoring &amp; SLA Analytics</h2>
+        <h2 id="heading-analytics" data-i18n="analyticsHeading">Performance Monitoring &amp; SLA Analytics</h2>
         <div class="inline-actions">
           <button type="button" id="btn-load-analytics" class="btn btn-primary btn-sm">Refresh KPIs</button>
           <button type="button" id="btn-export-csv" class="btn btn-secondary btn-sm">Export CSV</button>
@@ -237,6 +355,17 @@
       </div>
 
       <div id="kpi-cards" class="kpi-grid"></div>
+
+      <div class="grid-2 top-gap">
+        <article class="card">
+          <h3>Open Grievance Aging Buckets</h3>
+          <div id="aging-bars" class="bar-chart"></div>
+        </article>
+        <article class="card">
+          <h3>Status Distribution</h3>
+          <div id="status-bars" class="bar-chart"></div>
+        </article>
+      </div>
 
       <div class="grid-2 top-gap">
         <article class="card">
@@ -268,7 +397,7 @@
     <section id="view-admin" class="view-section hidden" aria-labelledby="heading-admin">
       <div class="grid-2">
         <article class="card">
-          <h2 id="heading-admin">Immutable Audit Trail &amp; Chain Verification</h2>
+          <h2 id="heading-admin" data-i18n="adminHeading">Immutable Audit Trail &amp; Chain Verification</h2>
           <div class="inline-actions">
             <button type="button" id="btn-load-audit" class="btn btn-secondary btn-sm">Load Audit Logs</button>
             <button type="button" id="btn-verify-audit" class="btn btn-primary btn-sm">Verify Hash Chain</button>
@@ -306,7 +435,7 @@
     <section id="view-auth" class="view-section hidden" aria-labelledby="heading-auth">
       <div class="grid-2">
         <article class="card">
-          <h2 id="heading-auth">Sign In</h2>
+          <h2 id="heading-auth" data-i18n="authHeading">Sign In</h2>
           <form id="login-form" class="stack-form">
             <label for="l-email">Email *
               <input id="l-email" type="email" required autocomplete="username" />
@@ -338,11 +467,28 @@
               </label>
               <button type="submit" class="btn btn-primary btn-sm">Confirm MFA</button>
             </form>
+
+            <h3 class="top-gap">Change Password</h3>
+            <form id="change-password-form" class="stack-form">
+              <label for="cp-current">Current Password
+                <input id="cp-current" type="password" required autocomplete="current-password" />
+              </label>
+              <label for="cp-new">New Password (min 12 chars)
+                <input id="cp-new" type="password" required minlength="12" autocomplete="new-password" />
+              </label>
+              <button type="submit" class="btn btn-secondary btn-sm">Update Password</button>
+            </form>
+
+            <div class="card-header-row top-gap">
+              <h3>Active Sessions</h3>
+              <button type="button" id="btn-load-sessions" class="btn btn-secondary btn-sm">Refresh</button>
+            </div>
+            <div id="sessions-list" class="list-stack"></div>
           </div>
         </article>
 
         <article class="card">
-          <h2>Citizen Registration</h2>
+          <h2 data-i18n="registerHeading">Citizen Registration</h2>
           <form id="register-form" class="stack-form">
             <label for="r-name">Full Name *
               <input id="r-name" type="text" required minlength="2" />

@@ -7,12 +7,56 @@ const I18N = {
   en: {
     appTitle: "CivicPulse AI",
     appSubtitle: "Andhra Pradesh Citizen Grievance Redressal Portal",
+    navCitizen: "Citizen Portal",
+    navTrack: "Track Grievance",
+    navOps: "Officer & Dept Queue",
+    navAnalytics: "District & State Analytics",
+    navAdmin: "Admin, GIS & Audit",
+    navAuth: "Sign In / Security",
+    btnSignOut: "Sign Out",
     submitHeading: "Submit a Citizen Grievance",
+    submitSubtitle: "Geotagged grievances are automatically routed via GIS to your Andhra Pradesh district/ULB and department.",
+    lblTitle: "Subject / Title *",
+    lblDesc: "Detailed Description *",
+    btnAiTriage: "AI Auto-Triage & Duplicate Check",
+    lblCategory: "Grievance Category *",
+    lblPriority: "Urgency Priority",
+    btnSubmitGrievance: "Submit Grievance",
+    myGrievancesHeading: "My Submitted Grievances & Notifications",
+    trackOtpHeading: "Track via Verified OTP",
+    trackClaimHeading: "Track via Secure Claim Token",
+    opsHeading: "Officer & Department Queue",
+    analyticsHeading: "Performance Monitoring & SLA Analytics",
+    adminHeading: "Immutable Audit Trail & Chain Verification",
+    authHeading: "Sign In",
+    registerHeading: "Citizen Registration",
   },
   te: {
     appTitle: "సివిక్‌పల్స్ AI",
     appSubtitle: "ఆంధ్రప్రదేశ్ ప్రజా ఫిర్యాదుల పరిష్కార వేదిక",
+    navCitizen: "పౌర పోర్టల్",
+    navTrack: "ఫిర్యాదు స్థితి",
+    navOps: "అధికారి & శాఖ క్యూ",
+    navAnalytics: "జిల్లా & రాష్ట్ర విశ్లేషణ",
+    navAdmin: "అడ్మిన్, GIS & ఆడిట్",
+    navAuth: "లాగిన్ / భద్రత",
+    btnSignOut: "లాగ్ అవుట్",
     submitHeading: "ప్రజా ఫిర్యాదు నమోదు చేయండి",
+    submitSubtitle: "జియోట్యాగ్ చేసిన ఫిర్యాదులు GIS ద్వారా ఆటోమేటిక్‌గా మీ జిల్లా మరియు సంబంధిత శాఖకు పంపబడతాయి.",
+    lblTitle: "ఫిర్యాదు శీర్షిక *",
+    lblDesc: "వివరణాత్మక వివరాలు *",
+    btnAiTriage: "AI వర్గీకరణ & నకిలీ తనిఖీ",
+    lblCategory: "ఫిర్యాదు విభాగం *",
+    lblPriority: "ప్రాధాన్యత స్థాయి",
+    btnSubmitGrievance: "ఫిర్యాదు సమర్పించండి",
+    myGrievancesHeading: "నా ఫిర్యాదులు & నోటిఫికేషన్లు",
+    trackOtpHeading: "OTP ద్వారా ఫిర్యాదు స్థితి తెలుసుకోండి",
+    trackClaimHeading: "క్లెయిమ్ టోకెన్ ద్వారా ట్రాక్ చేయండి",
+    opsHeading: "అధికారి & శాఖ ఫిర్యాదుల క్యూ",
+    analyticsHeading: "పనితీరు & SLA విశ్లేషణ",
+    adminHeading: "మార్పులేని ఆడిట్ లాగ్ & గొలుసు తనిఖీ",
+    authHeading: "లాగిన్",
+    registerHeading: "పౌర నమోదు",
   },
 };
 
@@ -22,7 +66,10 @@ const state = {
   user: JSON.parse(sessionStorage.getItem("cp_user") || "null"),
   mfaChallengeToken: "",
   selectedComplaintId: null,
+  selectedCitizenComplaintId: null,
 };
+
+let refreshInFlight = null;
 
 function $(id) {
   return document.getElementById(id);
@@ -71,29 +118,62 @@ async function apiFetch(path, options = {}, retry = true) {
     : await resp.text();
 
   if (!resp.ok) {
-    const detail = typeof data === "object" && data && data.detail ? data.detail : `Request failed (${resp.status})`;
+    const detail =
+      typeof data === "object" && data && data.detail
+        ? data.detail
+        : `Request failed (${resp.status})`;
     throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
   }
   return data;
 }
 
 async function tryRefreshToken() {
-  try {
-    const resp = await fetch(`${API_BASE}/auth/refresh`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: state.refreshToken }),
-    });
-    if (!resp.ok) {
+  if (refreshInFlight) {
+    return refreshInFlight;
+  }
+  refreshInFlight = (async () => {
+    try {
+      const resp = await fetch(`${API_BASE}/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: state.refreshToken }),
+      });
+      if (!resp.ok) {
+        clearSession();
+        return false;
+      }
+      const data = await resp.json();
+      saveSession(data);
+      return true;
+    } catch {
       clearSession();
       return false;
+    } finally {
+      refreshInFlight = null;
     }
-    const data = await resp.json();
-    saveSession(data);
-    return true;
-  } catch {
-    clearSession();
-    return false;
+  })();
+  return refreshInFlight;
+}
+
+async function downloadEvidenceBlob(evidenceId, filename) {
+  try {
+    const headers = new Headers();
+    if (state.accessToken) {
+      headers.set("Authorization", `Bearer ${state.accessToken}`);
+    }
+    const resp = await fetch(`${API_BASE}/evidence/${evidenceId}/download`, { headers });
+    if (!resp.ok) {
+      throw new Error(`Download failed (${resp.status})`);
+    }
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename || "evidence";
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    showBanner(err.message, true);
   }
 }
 
@@ -111,6 +191,8 @@ function clearSession() {
   state.accessToken = "";
   state.refreshToken = "";
   state.user = null;
+  state.selectedComplaintId = null;
+  state.selectedCitizenComplaintId = null;
   sessionStorage.removeItem("cp_access");
   sessionStorage.removeItem("cp_refresh");
   sessionStorage.removeItem("cp_user");
@@ -138,10 +220,17 @@ function updateRoleUI() {
     ["DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER", "AUDITOR", "SUPER_ADMIN"].includes(user.role);
   const isAdminRole =
     user && ["DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER", "AUDITOR", "SUPER_ADMIN"].includes(user.role);
+  const canAssignOrAppeal =
+    user &&
+    ["SECRETARIAT_OFFICER", "DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER", "SUPER_ADMIN"].includes(user.role);
+  const canReviewAppeals =
+    user && ["DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER", "SUPER_ADMIN"].includes(user.role);
 
   $("nav-operations").classList.toggle("hidden", !isOfficial);
   $("nav-analytics").classList.toggle("hidden", !isAnalyticsRole);
   $("nav-admin").classList.toggle("hidden", !isAdminRole);
+  $("ops-assign-form").classList.toggle("hidden", !canAssignOrAppeal);
+  $("ops-appeals-card").classList.toggle("hidden", !canReviewAppeals);
   guestBox.classList.toggle("hidden", Boolean(user));
   mfaPanel.classList.toggle("hidden", !user);
 
@@ -150,10 +239,15 @@ function updateRoleUI() {
     $("session-user-info").textContent = `Signed in as ${user.full_name} (${user.role})`;
     loadCitizenComplaints();
     loadNotifications();
+    loadSessions();
   } else {
     sessionBar.classList.add("hidden");
+    $("citizen-detail-panel").classList.add("hidden");
+    $("ops-detail-panel").classList.add("hidden");
+    $("btn-mark-all-read").classList.add("hidden");
     clearElement($("citizen-complaints-list"));
     clearElement($("notifications-list"));
+    clearElement($("sessions-list"));
   }
 }
 
@@ -186,6 +280,95 @@ async function loadReferenceData() {
   }
 }
 
+function renderEvidenceList(container, items) {
+  clearElement(container);
+  if (!items.length) {
+    container.appendChild(makeEl("p", "muted small", "No evidence attachments."));
+    return;
+  }
+  items.forEach((ev) => {
+    const row = makeEl("div", "list-item");
+    row.appendChild(
+      makeEl(
+        "div",
+        "small",
+        `${ev.original_filename} (${ev.content_type}, ${ev.size_bytes} bytes) — Scan: ${ev.scan_status}`
+      )
+    );
+    if (!ev.is_quarantined && ev.scan_status === "CLEAN") {
+      const dlBtn = makeEl("button", "btn btn-secondary btn-sm top-gap", "Download");
+      dlBtn.type = "button";
+      dlBtn.addEventListener("click", () => downloadEvidenceBlob(ev.id, ev.original_filename));
+      row.appendChild(dlBtn);
+    }
+    container.appendChild(row);
+  });
+}
+
+function renderCommentsList(container, comments) {
+  clearElement(container);
+  if (!comments.length) {
+    container.appendChild(makeEl("p", "muted small", "No comments yet."));
+    return;
+  }
+  comments.forEach((cm) => {
+    const item = makeEl("div", "list-item");
+    const hdr = makeEl(
+      "div",
+      "small muted",
+      `${cm.author_role}${cm.is_internal ? " [INTERNAL NOTE]" : ""} • ${new Date(cm.created_at).toLocaleString()}`
+    );
+    item.appendChild(hdr);
+    item.appendChild(makeEl("div", "", cm.body));
+    container.appendChild(item);
+  });
+}
+
+function renderTimeline(ul, steps) {
+  clearElement(ul);
+  if (!steps.length) {
+    ul.appendChild(makeEl("li", "muted small", "No status transitions yet."));
+    return;
+  }
+  steps.forEach((h) => {
+    const ts = new Date(h.created_at || h.timestamp).toLocaleString();
+    ul.appendChild(makeEl("li", "small", `${ts} — ${h.to_status}: ${h.remarks || ""}`));
+  });
+}
+
+async function openCitizenComplaintDetail(complaintId) {
+  state.selectedCitizenComplaintId = complaintId;
+  try {
+    const [detail, history, comments, evidence] = await Promise.all([
+      apiFetch(`/complaints/${complaintId}`),
+      apiFetch(`/complaints/${complaintId}/history/status`),
+      apiFetch(`/complaints/${complaintId}/comments`),
+      apiFetch(`/evidence/complaints/${complaintId}`),
+    ]);
+    $("citizen-detail-panel").classList.remove("hidden");
+    $("cit-detail-title").textContent = `${detail.tracking_number} — ${detail.title}`;
+    $("cit-detail-meta").textContent = `Status: ${detail.status} | Priority: ${detail.priority} | Dept: ${detail.department_name || ""} | Jurisdiction: ${detail.jurisdiction_name || "Unassigned"}${detail.resolution_summary ? ` | Resolution: ${detail.resolution_summary}` : ""}`;
+    $("cit-detail-desc").textContent = detail.description;
+    renderTimeline($("cit-detail-timeline"), history);
+    renderEvidenceList($("cit-evidence-list"), evidence);
+    renderCommentsList($("cit-comments-list"), comments);
+
+    const canRate =
+      state.user &&
+      state.user.role === "CITIZEN" &&
+      ["RESOLVED", "CLOSED"].includes(detail.status);
+    $("cit-feedback-form").classList.toggle("hidden", !canRate);
+
+    const canAppeal =
+      state.user &&
+      state.user.role === "CITIZEN" &&
+      ["RESOLVED", "CLOSED", "REJECTED"].includes(detail.status);
+    $("cit-appeal-form").classList.toggle("hidden", !canAppeal);
+  } catch (err) {
+    showBanner(err.message, true);
+  }
+}
+
 async function loadCitizenComplaints() {
   if (!state.user) return;
   try {
@@ -200,8 +383,16 @@ async function loadCitizenComplaints() {
       const card = makeEl("div", "list-item");
       card.appendChild(makeEl("strong", "", `${c.tracking_number} — ${c.title}`));
       card.appendChild(
-        makeEl("div", "muted small", `Status: ${c.status} | Priority: ${c.priority} | Dept: ${c.department_name || ""}`)
+        makeEl(
+          "div",
+          "muted small",
+          `Status: ${c.status} | Priority: ${c.priority} | Dept: ${c.department_name || ""}`
+        )
       );
+      const btn = makeEl("button", "btn btn-secondary btn-sm top-gap", "View Details / Evidence / Appeal");
+      btn.type = "button";
+      btn.addEventListener("click", () => openCitizenComplaintDetail(c.id));
+      card.appendChild(btn);
       container.appendChild(card);
     });
   } catch (err) {
@@ -217,14 +408,30 @@ async function loadNotifications() {
     clearElement(container);
     const unread = items.filter((i) => !i.is_read).length;
     $("unread-notif-count").textContent = String(unread);
+    $("btn-mark-all-read").classList.toggle("hidden", unread === 0);
+
     if (!items.length) {
       container.appendChild(makeEl("p", "muted", "No notifications."));
       return;
     }
     items.slice(0, 10).forEach((n) => {
       const card = makeEl("div", "list-item");
-      card.appendChild(makeEl("strong", "", n.subject));
+      const title = makeEl("strong", "", `${n.subject}${n.is_read ? "" : " (Unread)"}`);
+      card.appendChild(title);
       card.appendChild(makeEl("div", "small", n.body));
+      if (!n.is_read) {
+        const readBtn = makeEl("button", "btn btn-secondary btn-sm top-gap", "Mark Read");
+        readBtn.type = "button";
+        readBtn.addEventListener("click", async () => {
+          try {
+            await apiFetch(`/notifications/${n.id}/read`, { method: "POST" });
+            loadNotifications();
+          } catch (err) {
+            showBanner(err.message, true);
+          }
+        });
+        card.appendChild(readBtn);
+      }
       container.appendChild(card);
     });
   } catch {
@@ -256,9 +463,72 @@ function renderTrackingResult(data) {
   box.appendChild(ul);
 }
 
+async function openOpsComplaintDetail(complaintId) {
+  state.selectedComplaintId = complaintId;
+  try {
+    const [detail, comments, evidence, history] = await Promise.all([
+      apiFetch(`/complaints/${complaintId}`),
+      apiFetch(`/complaints/${complaintId}/comments`),
+      apiFetch(`/evidence/complaints/${complaintId}`),
+      apiFetch(`/complaints/${complaintId}/history/status`),
+    ]);
+    $("ops-selected-tracking").textContent = detail.tracking_number;
+    $("ops-detail-panel").classList.remove("hidden");
+
+    const sum = $("ops-complaint-summary");
+    clearElement(sum);
+    sum.appendChild(makeEl("strong", "", `${detail.title} (${detail.status} • ${detail.priority})`));
+    sum.appendChild(
+      makeEl(
+        "div",
+        "small muted",
+        `Citizen: ${detail.citizen_name_masked} (${detail.citizen_phone_masked}) | Dept: ${detail.department_name || ""} | Assigned: ${detail.assigned_officer_name || "Unassigned"}`
+      )
+    );
+    sum.appendChild(makeEl("p", "small", detail.description));
+
+    renderCommentsList($("ops-comments-list"), comments);
+    renderEvidenceList($("ops-evidence-list"), evidence);
+    renderTimeline($("ops-timeline-list"), history);
+
+    if (!$("ops-assign-form").classList.contains("hidden")) {
+      loadAssignableOfficers();
+    }
+  } catch (err) {
+    showBanner(err.message, true);
+  }
+}
+
+async function loadAssignableOfficers() {
+  const select = $("ops-assign-officer");
+  clearElement(select);
+  try {
+    const users = await apiFetch("/users");
+    const officers = users.filter((u) => u.is_active && u.role !== "CITIZEN");
+    officers.forEach((o) => {
+      const opt = makeEl("option", "", `${o.full_name} (${o.role})`);
+      opt.value = o.id;
+      select.appendChild(opt);
+    });
+  } catch {
+    const opt = makeEl("option", "", state.user ? `${state.user.full_name} (Self)` : "Self");
+    if (state.user) opt.value = state.user.id;
+    select.appendChild(opt);
+  }
+}
+
 async function loadOpsQueue() {
+  const params = new URLSearchParams();
   const statusVal = $("ops-filter-status").value;
-  const query = statusVal ? `?status=${encodeURIComponent(statusVal)}` : "";
+  const prioVal = $("ops-filter-priority").value;
+  const qVal = $("ops-search-q").value.trim();
+  const overdueOnly = $("ops-filter-overdue").checked;
+  if (statusVal) params.set("status", statusVal);
+  if (prioVal) params.set("priority", prioVal);
+  if (qVal) params.set("q", qVal);
+  if (overdueOnly) params.set("overdue_only", "true");
+  const query = params.toString() ? `?${params.toString()}` : "";
+
   try {
     const rows = await apiFetch(`/complaints${query}`);
     const tbody = $("ops-queue-tbody");
@@ -275,11 +545,7 @@ async function loadOpsQueue() {
       const tdAct = document.createElement("td");
       const btn = makeEl("button", "btn btn-secondary btn-sm", "Manage");
       btn.type = "button";
-      btn.addEventListener("click", () => {
-        state.selectedComplaintId = c.id;
-        $("ops-selected-tracking").textContent = c.tracking_number;
-        $("ops-detail-panel").classList.remove("hidden");
-      });
+      btn.addEventListener("click", () => openOpsComplaintDetail(c.id));
       tdAct.appendChild(btn);
       tr.appendChild(tdAct);
       tbody.appendChild(tr);
@@ -287,6 +553,87 @@ async function loadOpsQueue() {
   } catch (err) {
     showBanner(err.message, true);
   }
+}
+
+async function loadAppeals() {
+  try {
+    const appeals = await apiFetch("/complaints/appeals");
+    const box = $("ops-appeals-list");
+    clearElement(box);
+    if (!appeals.length) {
+      box.appendChild(makeEl("p", "muted small", "No appeals in your scope."));
+      return;
+    }
+    appeals.forEach((a) => {
+      const card = makeEl("div", "list-item");
+      card.appendChild(makeEl("strong", "", `Appeal ${a.id.slice(0, 8)} — ${a.status}`));
+      card.appendChild(makeEl("div", "small", `Complaint ID: ${a.complaint_id}`));
+      card.appendChild(makeEl("p", "small", a.reason));
+      if (a.status === "SUBMITTED" || a.status === "UNDER_REVIEW") {
+        const actions = makeEl("div", "inline-actions");
+        const btnUphold = makeEl("button", "btn btn-primary btn-sm", "Uphold & Reopen");
+        btnUphold.type = "button";
+        btnUphold.addEventListener("click", async () => {
+          try {
+            await apiFetch(`/complaints/appeals/${a.id}/review`, {
+              method: "POST",
+              body: JSON.stringify({
+                status: "UPHELD",
+                decision_notes: "Upheld and reopened after supervisory review.",
+                reopen_complaint: true,
+              }),
+            });
+            showBanner("Appeal upheld and complaint reopened.");
+            loadAppeals();
+            loadOpsQueue();
+          } catch (err) {
+            showBanner(err.message, true);
+          }
+        });
+
+        const btnDismiss = makeEl("button", "btn btn-secondary btn-sm", "Dismiss");
+        btnDismiss.type = "button";
+        btnDismiss.addEventListener("click", async () => {
+          try {
+            await apiFetch(`/complaints/appeals/${a.id}/review`, {
+              method: "POST",
+              body: JSON.stringify({
+                status: "DISMISSED",
+                decision_notes: "Resolution verified; appeal dismissed.",
+                reopen_complaint: false,
+              }),
+            });
+            showBanner("Appeal dismissed.");
+            loadAppeals();
+          } catch (err) {
+            showBanner(err.message, true);
+          }
+        });
+        actions.appendChild(btnUphold);
+        actions.appendChild(btnDismiss);
+        card.appendChild(actions);
+      }
+      box.appendChild(card);
+    });
+  } catch (err) {
+    showBanner(err.message, true);
+  }
+}
+
+function renderBarChart(container, entries) {
+  clearElement(container);
+  const maxVal = Math.max(1, ...entries.map(([, val]) => val));
+  entries.forEach(([label, val]) => {
+    const row = makeEl("div", "bar-row");
+    row.appendChild(makeEl("span", "", label));
+    const track = makeEl("div", "bar-track");
+    const fill = makeEl("div", "bar-fill");
+    fill.style.width = `${Math.round((val / maxVal) * 100)}%`;
+    track.appendChild(fill);
+    row.appendChild(track);
+    row.appendChild(makeEl("strong", "", val));
+    container.appendChild(row);
+  });
 }
 
 async function loadAnalytics() {
@@ -308,6 +655,20 @@ async function loadAnalytics() {
       card.appendChild(makeEl("div", "kpi-value", val));
       kpiGrid.appendChild(card);
     });
+
+    const aging = data.aging_buckets || {};
+    renderBarChart($("aging-bars"), [
+      ["Under 24h", aging.under_24h || 0],
+      ["1 to 3 Days", aging["1_to_3_days"] || 0],
+      ["3 to 7 Days", aging["3_to_7_days"] || 0],
+      ["Over 7 Days", aging.over_7_days || 0],
+    ]);
+
+    const statusEntries = Object.entries(data.by_status || {});
+    renderBarChart(
+      $("status-bars"),
+      statusEntries.length ? statusEntries : [["No Data", 0]]
+    );
 
     const dBody = $("dept-perf-tbody");
     clearElement(dBody);
@@ -337,6 +698,42 @@ async function loadAnalytics() {
   }
 }
 
+async function loadSessions() {
+  if (!state.user) return;
+  try {
+    const rows = await apiFetch("/auth/sessions");
+    const box = $("sessions-list");
+    clearElement(box);
+    rows.slice(0, 8).forEach((s) => {
+      const item = makeEl("div", "list-item");
+      item.appendChild(
+        makeEl(
+          "div",
+          "small",
+          `IP: ${s.ip_address || "local"} | MFA: ${s.mfa_verified ? "Yes" : "No"} | ${s.is_revoked ? "REVOKED" : "ACTIVE"}`
+        )
+      );
+      if (!s.is_revoked) {
+        const btn = makeEl("button", "btn btn-danger btn-sm top-gap", "Revoke Session");
+        btn.type = "button";
+        btn.addEventListener("click", async () => {
+          try {
+            await apiFetch(`/auth/sessions/${s.id}`, { method: "DELETE" });
+            showBanner("Session revoked.");
+            loadSessions();
+          } catch (err) {
+            showBanner(err.message, true);
+          }
+        });
+        item.appendChild(btn);
+      }
+      box.appendChild(item);
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
 function wireEvents() {
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -352,6 +749,72 @@ function wireEvents() {
       const k = el.dataset.i18n;
       if (dict[k]) el.textContent = dict[k];
     });
+  });
+
+  $("btn-ai-triage").addEventListener("click", async () => {
+    const title = $("c-title").value.trim();
+    const description = $("c-desc").value.trim();
+    if (title.length < 3 || description.length < 5) {
+      showBanner("Enter a title and brief description first for AI triage.", true);
+      return;
+    }
+    try {
+      const res = await apiFetch("/complaints/triage-preview", {
+        method: "POST",
+        body: JSON.stringify({
+          title,
+          description,
+          latitude: $("c-lat").value ? Number($("c-lat").value) : null,
+          longitude: $("c-lon").value ? Number($("c-lon").value) : null,
+          jurisdiction_id: $("c-jurisdiction").value || null,
+        }),
+      });
+      const box = $("ai-triage-result");
+      clearElement(box);
+      box.classList.remove("hidden");
+
+      const pct = Math.round((res.confidence || 0) * 100);
+      box.appendChild(
+        makeEl(
+          "strong",
+          "",
+          `AI Suggestion: ${res.suggested_category_name || "General"} (${res.suggested_department_name || "Department"}) • Priority: ${res.suggested_priority} (${pct}% match)`
+        )
+      );
+      box.appendChild(makeEl("div", "small muted", res.urgency_reason));
+      if (res.matched_keywords && res.matched_keywords.length) {
+        box.appendChild(makeEl("div", "small", `Keywords: ${res.matched_keywords.join(", ")}`));
+      }
+
+      if (res.suggested_category_id) {
+        const applyBtn = makeEl("button", "btn btn-primary btn-sm top-gap", "Apply Category & Priority");
+        applyBtn.type = "button";
+        applyBtn.addEventListener("click", () => {
+          $("c-category").value = res.suggested_category_id;
+          $("c-priority").value = res.suggested_priority;
+          showBanner("AI suggested category and priority applied.");
+        });
+        box.appendChild(applyBtn);
+      }
+
+      if (res.potential_duplicates && res.potential_duplicates.length) {
+        box.appendChild(makeEl("div", "small top-gap", "Potential Similar / Nearby Grievances:"));
+        const ul = makeEl("ul", "timeline-list");
+        res.potential_duplicates.forEach((d) => {
+          const dist = d.distance_km !== null && d.distance_km !== undefined ? `, ${d.distance_km} km away` : "";
+          ul.appendChild(
+            makeEl(
+              "li",
+              "small",
+              `${d.tracking_number} (${d.status}) — ${d.title} [${Math.round(d.similarity_score * 100)}% match${dist}]`
+            )
+          );
+        });
+        box.appendChild(ul);
+      }
+    } catch (err) {
+      showBanner(err.message, true);
+    }
   });
 
   $("btn-detect-gps").addEventListener("click", () => {
@@ -415,8 +878,93 @@ function wireEvents() {
       box.appendChild(makeEl("strong", "", `Registered! Tracking Number: ${res.complaint.tracking_number}`));
       box.appendChild(makeEl("p", "small", `Secure Claim Token (save now, shown once): ${res.claim_token}`));
       $("complaint-form").reset();
+      $("ai-triage-result").classList.add("hidden");
       showBanner(`Grievance ${res.complaint.tracking_number} submitted.`);
       if (state.user) loadCitizenComplaints();
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
+  $("btn-close-cit-detail").addEventListener("click", () => {
+    $("citizen-detail-panel").classList.add("hidden");
+    state.selectedCitizenComplaintId = null;
+  });
+
+  $("cit-evidence-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const cid = state.selectedCitizenComplaintId;
+    const fileInput = $("cit-evidence-file");
+    if (!cid || !fileInput.files.length) return;
+    const fd = new FormData();
+    fd.append("file", fileInput.files[0]);
+    try {
+      await apiFetch(`/evidence/complaints/${cid}/upload`, { method: "POST", body: fd });
+      fileInput.value = "";
+      showBanner("Evidence uploaded and scanned clean.");
+      openCitizenComplaintDetail(cid);
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
+  $("cit-comment-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const cid = state.selectedCitizenComplaintId;
+    if (!cid) return;
+    try {
+      await apiFetch(`/complaints/${cid}/comments`, {
+        method: "POST",
+        body: JSON.stringify({ body: $("cit-comment-body").value, is_internal: false }),
+      });
+      $("cit-comment-body").value = "";
+      openCitizenComplaintDetail(cid);
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
+  $("cit-feedback-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const cid = state.selectedCitizenComplaintId;
+    if (!cid) return;
+    try {
+      await apiFetch(`/complaints/${cid}/feedback`, {
+        method: "POST",
+        body: JSON.stringify({
+          rating: Number($("cit-rating").value),
+          feedback: $("cit-feedback-text").value || null,
+        }),
+      });
+      showBanner("Thank you! Resolution feedback saved.");
+      openCitizenComplaintDetail(cid);
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
+  $("cit-appeal-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const cid = state.selectedCitizenComplaintId;
+    if (!cid) return;
+    try {
+      await apiFetch(`/complaints/${cid}/appeals`, {
+        method: "POST",
+        body: JSON.stringify({ reason: $("cit-appeal-reason").value }),
+      });
+      $("cit-appeal-reason").value = "";
+      showBanner("Appeal submitted for supervisory review.");
+      openCitizenComplaintDetail(cid);
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
+  $("btn-refresh-notifications").addEventListener("click", loadNotifications);
+  $("btn-mark-all-read").addEventListener("click", async () => {
+    try {
+      await apiFetch("/notifications/read-all", { method: "POST" });
+      loadNotifications();
     } catch (err) {
       showBanner(err.message, true);
     }
@@ -558,6 +1106,25 @@ function wireEvents() {
     }
   });
 
+  $("change-password-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch("/auth/password/change", {
+        method: "POST",
+        body: JSON.stringify({
+          current_password: $("cp-current").value,
+          new_password: $("cp-new").value,
+        }),
+      });
+      $("change-password-form").reset();
+      showBanner("Password updated successfully.");
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
+  $("btn-load-sessions").addEventListener("click", loadSessions);
+
   $("btn-logout").addEventListener("click", async () => {
     try {
       await apiFetch("/auth/logout", {
@@ -573,6 +1140,7 @@ function wireEvents() {
   });
 
   $("btn-load-ops-queue").addEventListener("click", loadOpsQueue);
+  $("btn-load-appeals").addEventListener("click", loadAppeals);
 
   $("ops-status-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -590,6 +1158,7 @@ function wireEvents() {
       });
       showBanner("Grievance status updated.");
       loadOpsQueue();
+      openOpsComplaintDetail(state.selectedComplaintId);
     } catch (err) {
       showBanner(err.message, true);
     }
@@ -603,8 +1172,48 @@ function wireEvents() {
         method: "POST",
         body: JSON.stringify({ reason: $("ops-escalate-reason").value }),
       });
+      $("ops-escalate-reason").value = "";
       showBanner("Grievance escalated.");
       loadOpsQueue();
+      openOpsComplaintDetail(state.selectedComplaintId);
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
+  $("ops-assign-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.selectedComplaintId) return;
+    try {
+      await apiFetch(`/complaints/${state.selectedComplaintId}/assign`, {
+        method: "POST",
+        body: JSON.stringify({
+          officer_id: $("ops-assign-officer").value,
+          reason: $("ops-assign-reason").value,
+        }),
+      });
+      $("ops-assign-reason").value = "";
+      showBanner("Officer assigned.");
+      loadOpsQueue();
+      openOpsComplaintDetail(state.selectedComplaintId);
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
+  $("ops-comment-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.selectedComplaintId) return;
+    try {
+      await apiFetch(`/complaints/${state.selectedComplaintId}/comments`, {
+        method: "POST",
+        body: JSON.stringify({
+          body: $("ops-comment-body").value,
+          is_internal: $("ops-comment-internal").checked,
+        }),
+      });
+      $("ops-comment-body").value = "";
+      openOpsComplaintDetail(state.selectedComplaintId);
     } catch (err) {
       showBanner(err.message, true);
     }

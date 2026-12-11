@@ -857,10 +857,30 @@ def review_appeal(
     return appeal
 
 
+def list_scoped_appeals(
+    db: Session, *, user: User, status_filter: str | None = None
+) -> list[ComplaintAppeal]:
+    """List appeals for complaints within the reviewer's RBAC/department/jurisdiction scope."""
+    scoped_complaints = scope_complaints_query(db, select(Complaint.id), user).subquery()
+    q = (
+        select(ComplaintAppeal)
+        .where(ComplaintAppeal.complaint_id.in_(select(scoped_complaints.c.id)))
+        .order_by(ComplaintAppeal.created_at.desc())
+    )
+    if status_filter:
+        q = q.where(ComplaintAppeal.status == status_filter)
+    return list(db.execute(q.limit(100)).scalars().all())
+
+
 def submit_citizen_feedback(
     db: Session, *, complaint: Complaint, payload: ComplaintFeedbackRequest, actor: User
 ) -> Complaint:
     assert_complaint_access(db, complaint, actor)
+    if actor.role != UserRole.CITIZEN.value or complaint.citizen_id != actor.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the owning citizen can submit resolution feedback",
+        )
     if complaint.status not in {ComplaintStatus.RESOLVED.value, ComplaintStatus.CLOSED.value}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

@@ -34,8 +34,12 @@ def list_users(
         q = q.where(User.department_id == department_id)
 
     if current_user.role == UserRole.DEPARTMENT_HEAD.value:
+        if not current_user.department_id:
+            return []
         q = q.where(User.department_id == current_user.department_id)
-    elif current_user.role == UserRole.DISTRICT_COLLECTOR.value and current_user.jurisdiction_id:
+    elif current_user.role == UserRole.DISTRICT_COLLECTOR.value:
+        if not current_user.jurisdiction_id:
+            return []
         allowed_jurs = get_descendant_jurisdiction_ids(db, current_user.jurisdiction_id)
         q = q.where(User.jurisdiction_id.in_(allowed_jurs))
 

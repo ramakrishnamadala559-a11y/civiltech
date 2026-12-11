@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import (
@@ -43,8 +43,11 @@ from app.schemas.complaint import (
     ComplaintStatusUpdateRequest,
     ComplaintSummaryOut,
     StatusHistoryOut,
+    TriagePreviewRequest,
+    TriagePreviewResponse,
 )
 from app.services import complaint_service
+from app.services.triage_service import analyze_grievance_triage
 
 router = APIRouter(prefix="/complaints", tags=["Complaints & Workflows"])
 settings = get_settings()
@@ -68,12 +71,43 @@ def register_complaint(
     )
 
 
+@router.post("/triage-preview", response_model=TriagePreviewResponse)
+@limiter.limit(settings.rate_limit_default)
+def preview_grievance_triage(
+    request: Request,
+    payload: TriagePreviewRequest,
+    db: Session = Depends(get_db),
+) -> TriagePreviewResponse:
+    result = analyze_grievance_triage(
+        db,
+        title=payload.title,
+        description=payload.description,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+        jurisdiction_id=payload.jurisdiction_id,
+    )
+    return TriagePreviewResponse.model_validate(result)
+
+
+@router.get("/appeals", response_model=list[AppealOut])
+def list_appeals(
+    status_filter: str | None = Query(default=None, alias="status"),
+    current_user: User = Depends(require_permission(Permission.COMPLAINT_REVIEW_APPEAL)),
+    db: Session = Depends(get_db),
+) -> list[AppealOut]:
+    rows = complaint_service.list_scoped_appeals(
+        db, user=current_user, status_filter=status_filter
+    )
+    return [AppealOut.model_validate(r) for r in rows]
+
+
 @router.get("", response_model=list[ComplaintSummaryOut])
 def list_complaints(
     status_filter: str | None = Query(default=None, alias="status"),
     priority: str | None = None,
     department_id: uuid.UUID | None = None,
     overdue_only: bool = False,
+    search: str | None = Query(default=None, alias="q", max_length=120),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
@@ -90,6 +124,15 @@ def list_complaints(
         q = q.where(Complaint.department_id == department_id)
     if overdue_only:
         q = q.where(Complaint.is_overdue.is_(True))
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        q = q.where(
+            or_(
+                Complaint.tracking_number.ilike(term),
+                Complaint.title.ilike(term),
+                Complaint.description.ilike(term),
+            )
+        )
 
     rows = db.execute(q.offset(offset).limit(limit)).scalars().all()
     return [complaint_service.to_summary_out(c) for c in rows]

@@ -368,6 +368,78 @@ textarea {
   display: none !important;
 }
 
+.triage-box {
+  background: #eff6ff;
+  border: 1px solid #93c5fd;
+  border-radius: 8px;
+  padding: 0.85rem;
+  font-size: 0.9rem;
+}
+
+.detail-drawer {
+  border: 2px solid var(--teal);
+  border-radius: var(--radius);
+  padding: 1rem;
+  background: #ffffff;
+}
+
+.timeline-list {
+  margin: 0.25rem 0 0;
+  padding-left: 1.2rem;
+  font-size: 0.88rem;
+}
+
+.timeline-list li {
+  margin-bottom: 0.3rem;
+}
+
+.search-input {
+  width: 220px;
+}
+
+.bar-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 140px 1fr 48px;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.bar-track {
+  background: #e2e8f0;
+  border-radius: 999px;
+  height: 12px;
+  overflow: hidden;
+}
+
+.bar-fill {
+  background: var(--teal);
+  height: 100%;
+  border-radius: 999px;
+  min-width: 2px;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: #e2e8f0;
+  color: var(--navy);
+}
+
+.badge-warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
 .site-footer {
   background: var(--navy-dark);
   color: #cbd5e1;

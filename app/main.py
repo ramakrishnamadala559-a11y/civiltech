@@ -62,9 +62,11 @@ def create_app() -> FastAPI:
             raise
 
         elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
+        route = request.scope.get("route")
+        route_path = getattr(route, "path", "unmatched")
         HTTP_REQUESTS_TOTAL.labels(
             method=request.method,
-            path=request.url.path,
+            path=route_path,
             status=str(response.status_code),
         ).inc()
 

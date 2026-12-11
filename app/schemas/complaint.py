@@ -204,3 +204,32 @@ class AppealOut(BaseModel):
     decision_notes: str | None
     reviewed_at: datetime | None
     created_at: datetime
+
+
+class TriagePreviewRequest(BaseModel):
+    title: str = Field(..., min_length=3, max_length=200)
+    description: str = Field(..., min_length=5, max_length=5000)
+    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+    jurisdiction_id: uuid.UUID | None = None
+
+
+class DuplicateCandidateOut(BaseModel):
+    tracking_number: str
+    title: str
+    status: str
+    jurisdiction_name: str | None = None
+    similarity_score: float
+    distance_km: float | None = None
+
+
+class TriagePreviewResponse(BaseModel):
+    suggested_category_id: uuid.UUID | None = None
+    suggested_category_code: str | None = None
+    suggested_category_name: str | None = None
+    suggested_department_name: str | None = None
+    suggested_priority: str
+    confidence: float
+    matched_keywords: list[str]
+    urgency_reason: str
+    potential_duplicates: list[DuplicateCandidateOut]
