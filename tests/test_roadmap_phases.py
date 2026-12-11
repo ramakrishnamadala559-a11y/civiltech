@@ -506,3 +506,70 @@ def test_attach_images_when_raising_ticket_and_public_upload(
     js = client.get("/static/app.js").text
     assert "/complaints/with-images" in js
     assert "FileReader" in js
+
+
+def test_role_based_login_credentials_and_dev_presets(
+    client: TestClient, db_session: Session, monkeypatch
+) -> None:
+    from app.cli.seed_role_accounts import (
+        derive_dev_role_credential,
+        get_dev_role_directory,
+        seed_role_accounts,
+    )
+    from app.core.config import get_settings
+
+    # 1. Seed all 8 roles idempotently
+    seeded1 = seed_role_accounts(db_session)
+    assert len(seeded1) == 8
+    assert {r["role"] for r in seeded1} == {r.value for r in UserRole}
+    seeded2 = seed_role_accounts(db_session)
+    assert all(r["status"] == "existing" for r in seeded2)
+
+    settings = get_settings()
+    col_pwd = derive_dev_role_credential(settings, "DISTRICT_COLLECTOR")
+
+    # 2. Login fails 403 when expected_role does not match account's actual role
+    mismatch = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "collector.ntr@civicpulse.ap.gov.in",
+            "password": col_pwd,
+            "expected_role": "AUDITOR",
+        },
+    )
+    assert mismatch.status_code == 403
+    assert "Role mismatch" in mismatch.json()["detail"]
+
+    # 3. Login succeeds 200 when expected_role matches
+    ok_login = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "collector.ntr@civicpulse.ap.gov.in",
+            "password": col_pwd,
+            "expected_role": "DISTRICT_COLLECTOR",
+        },
+    )
+    assert ok_login.status_code == 200
+    assert ok_login.json()["user"]["role"] == "DISTRICT_COLLECTOR"
+
+    # 4. Role credential presets exposed ONLY in development mode, hidden in production/test
+    assert get_dev_role_directory(db_session) == []  # test app_env == "test"
+    monkeypatch.setattr(settings, "app_env", "development")
+    dev_presets = client.get("/api/v1/auth/role-credentials")
+    assert dev_presets.status_code == 200
+    assert len(dev_presets.json()) == 8
+    assert {r["role"] for r in dev_presets.json()} == {r.value for r in UserRole}
+
+    monkeypatch.setattr(settings, "app_env", "production")
+    prod_presets = client.get("/api/v1/auth/role-credentials")
+    assert prod_presets.status_code == 200
+    assert prod_presets.json() == []
+
+    # Frontend DOM & script checks for role-based login
+    html = client.get("/").text
+    assert "l-role" in html
+    assert "dev-role-creds-box" in html
+    js = client.get("/static/app.js").text
+    assert "loadRoleCredentials" in js
+    assert "fillLoginForRole" in js
+    assert "landingViewForRole" in js

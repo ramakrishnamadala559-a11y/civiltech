@@ -410,6 +410,7 @@ def authenticate_user(
     *,
     email: str,
     password: str,
+    expected_role: UserRole | None = None,
     totp_code: str | None = None,
     ip_address: str | None = None,
     user_agent: str | None = None,
@@ -465,6 +466,27 @@ def authenticate_user(
 
     user.failed_login_attempts = 0
     user.locked_until = None
+
+    if expected_role is not None and user.role != expected_role.value:
+        record_audit_event(
+            db,
+            actor_id=user.id,
+            actor_role=user.role,
+            action="AUTH_ROLE_MISMATCH",
+            resource_type="user",
+            resource_id=str(user.id),
+            details={"expected_role": expected_role.value, "actual_role": user.role},
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                f"Role mismatch: account belongs to {user.role}, "
+                f"not selected login role {expected_role.value}"
+            ),
+        )
 
     session = UserSession(
         user_id=user.id,

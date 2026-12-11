@@ -102,6 +102,7 @@ const state = {
   currentLang: "en",
   otpIntervalId: null,
   assignableStaff: [],
+  devRoleCreds: [],
 };
 
 function t(key, fallback) {
@@ -1807,6 +1808,48 @@ async function loadSessions() {
   }
 }
 
+function landingViewForRole(role) {
+  if (["SECRETARIAT_OFFICER", "DEPARTMENT_OFFICER"].includes(role)) return "operations";
+  if (["DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_NODAL_OFFICER"].includes(role)) return "analytics";
+  if (["AUDITOR", "SUPER_ADMIN"].includes(role)) return "admin";
+  return "citizen";
+}
+
+function fillLoginForRole(roleName) {
+  const match = (state.devRoleCreds || []).find((r) => r.role === roleName);
+  if (!match) return;
+  if ($("l-role")) $("l-role").value = match.role;
+  if ($("l-email")) $("l-email").value = match.email;
+  if ($("l-password")) $("l-password").value = match.passcode;
+}
+
+async function loadRoleCredentials() {
+  const box = $("dev-role-creds-box");
+  const btnWrap = $("dev-role-buttons");
+  if (!box || !btnWrap) return;
+  try {
+    const creds = await apiFetch("/auth/role-credentials");
+    state.devRoleCreds = Array.isArray(creds) ? creds : [];
+    clearElement(btnWrap);
+    if (!state.devRoleCreds.length) {
+      box.classList.add("hidden");
+      return;
+    }
+    state.devRoleCreds.forEach((c) => {
+      const btn = makeEl("button", "btn btn-secondary btn-sm", c.label || c.role);
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        fillLoginForRole(c.role);
+        showBanner(`Loaded credentials for ${c.label || c.role} (${c.email}).`);
+      });
+      btnWrap.appendChild(btn);
+    });
+    box.classList.remove("hidden");
+  } catch {
+    box.classList.add("hidden");
+  }
+}
+
 function wireEvents() {
   $("c-jur-district").addEventListener("change", () => syncManualJurisdictionCascade("district"));
   $("c-jur-type").addEventListener("change", () => syncManualJurisdictionCascade("type"));
@@ -2400,6 +2443,12 @@ function wireEvents() {
     }
   });
 
+  if ($("l-role")) {
+    $("l-role").addEventListener("change", (e) => {
+      if (e.target.value) fillLoginForRole(e.target.value);
+    });
+  }
+
   $("login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
@@ -2408,6 +2457,7 @@ function wireEvents() {
         body: JSON.stringify({
           email: $("l-email").value,
           password: $("l-password").value,
+          expected_role: $("l-role")?.value || null,
           totp_code: $("l-totp").value || null,
         }),
       });
@@ -2418,8 +2468,16 @@ function wireEvents() {
         return;
       }
       saveSession(res);
-      showBanner(`Welcome back, ${res.user.full_name}`);
-      switchView("citizen");
+      showBanner(`Welcome back, ${res.user.full_name} (${res.user.role})`);
+      const targetView = landingViewForRole(res.user.role);
+      switchView(targetView);
+      if (targetView === "operations") loadOpsQueue();
+      if (targetView === "analytics") loadAnalytics();
+      if (targetView === "admin") {
+        loadAccessProfile();
+        loadGovernanceUsers();
+        loadSlaPolicies();
+      }
     } catch (err) {
       showBanner(err.message, true);
     }
@@ -2872,4 +2930,5 @@ document.addEventListener("DOMContentLoaded", () => {
   updateRoleUI();
   loadReferenceData();
   loadPublicTransparency();
+  loadRoleCredentials();
 });

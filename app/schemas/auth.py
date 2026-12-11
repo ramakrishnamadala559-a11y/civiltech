@@ -51,6 +51,7 @@ class OfficerCreateRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=1, max_length=128)
+    expected_role: UserRole | None = None
     totp_code: str | None = Field(default=None, min_length=6, max_length=12)
 
 

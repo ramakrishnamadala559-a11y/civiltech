@@ -108,10 +108,19 @@ def login(
         db,
         email=payload.email,
         password=payload.password,
+        expected_role=payload.expected_role,
         totp_code=payload.totp_code,
         ip_address=get_client_ip(request),
         user_agent=request.headers.get("User-Agent"),
     )
+
+
+@router.get("/role-credentials")
+def list_dev_role_credentials(db: Session = Depends(get_db)) -> list[dict[str, str | None]]:
+    """Expose role-based dev login credentials strictly when running in development mode."""
+    from app.cli.seed_role_accounts import get_dev_role_directory
+
+    return get_dev_role_directory(db)
 
 
 @router.post("/mfa/verify", response_model=TokenResponse)

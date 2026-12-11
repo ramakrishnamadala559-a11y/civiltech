@@ -751,6 +751,19 @@
         <article class="card">
           <h2 id="heading-auth" data-i18n="authHeading">Sign In</h2>
           <form id="login-form" class="stack-form">
+            <label for="l-role">Login Role (Optional Role Check / Quick Fill)
+              <select id="l-role">
+                <option value="">-- Any Role (Auto-detect) --</option>
+                <option value="CITIZEN">Citizen</option>
+                <option value="SECRETARIAT_OFFICER">Secretariat Officer (Ward / Village)</option>
+                <option value="DEPARTMENT_OFFICER">Department Officer (Mandal / ULB)</option>
+                <option value="DEPARTMENT_HEAD">Department Head (District)</option>
+                <option value="DISTRICT_COLLECTOR">District Collector</option>
+                <option value="STATE_NODAL_OFFICER">State Nodal Officer</option>
+                <option value="AUDITOR">Auditor</option>
+                <option value="SUPER_ADMIN">Super Admin</option>
+              </select>
+            </label>
             <label for="l-email">Email *
               <input id="l-email" type="email" required autocomplete="username" />
             </label>
@@ -762,6 +775,12 @@
             </label>
             <button type="submit" class="btn btn-primary">Sign In</button>
           </form>
+
+          <div id="dev-role-creds-box" class="triage-box top-gap hidden">
+            <h3>Quick Role Login (Local Dev Accounts)</h3>
+            <p class="small muted">Select a role above or click any role below to populate its demo login credentials.</p>
+            <div id="dev-role-buttons" class="inline-actions top-gap"></div>
+          </div>
 
           <form id="mfa-challenge-form" class="stack-form top-gap hidden">
             <h3>MFA Verification Required</h3>
