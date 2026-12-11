@@ -45,10 +45,12 @@ from app.schemas.complaint import (
     ComplaintEscalateRequest,
     ComplaintFeedbackRequest,
     ComplaintMarkDuplicateRequest,
+    ComplaintReopenRequest,
     ComplaintStatusUpdateRequest,
     ComplaintSummaryOut,
     ComplaintTransferDepartmentRequest,
     PublicTrackingOut,
+    TrackingOTPResponse,
 )
 from app.services.audit_service import record_audit_event
 from app.services.gis_service import (
@@ -57,7 +59,9 @@ from app.services.gis_service import (
     route_coordinates_to_jurisdiction,
 )
 from app.services.notification_service import dispatch_notification
+from app.services.pdf_service import generate_complaint_acknowledgement_pdf
 from app.services.sla_service import calculate_sla_deadlines, resolve_sla_policy
+from app.services.triage_service import analyze_grievance_triage
 
 ALLOWED_STATUS_TRANSITIONS: dict[str, set[str]] = {
     ComplaintStatus.SUBMITTED.value: {
@@ -350,7 +354,28 @@ def create_complaint(
 ) -> tuple[Complaint, str]:
     """Register a new citizen grievance with GIS routing, SLA binding, and claim token."""
     settings = get_settings()
-    category = db.get(GrievanceCategory, payload.category_id)
+    ai_classified = False
+    ai_priority: str | None = None
+    if payload.category_id is not None:
+        category = db.get(GrievanceCategory, payload.category_id)
+    else:
+        triage = analyze_grievance_triage(
+            db,
+            title=payload.title,
+            description=payload.description,
+            latitude=payload.latitude,
+            longitude=payload.longitude,
+        )
+        cat_id_raw = triage.get("suggested_category_id")
+        if cat_id_raw:
+            category = db.get(GrievanceCategory, uuid.UUID(str(cat_id_raw)))
+        else:
+            category = db.execute(
+                select(GrievanceCategory).where(GrievanceCategory.is_active.is_(True)).limit(1)
+            ).scalar_one_or_none()
+        ai_classified = True
+        ai_priority = triage.get("suggested_priority")
+
     if not category or not category.is_active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
 
@@ -393,7 +418,11 @@ def create_complaint(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Jurisdiction not found"
             )
 
-    priority = (payload.priority or ComplaintPriority(category.default_priority)).value
+    priority = (
+        payload.priority.value
+        if payload.priority
+        else (ai_priority or ComplaintPriority(category.default_priority).value)
+    )
     policy = resolve_sla_policy(
         db,
         department_id=category.department_id,
@@ -440,13 +469,17 @@ def create_complaint(
     db.add(complaint)
     db.flush()
 
+    reg_note = f"Grievance registered via {payload.channel} ({routing_method})"
+    if ai_classified:
+        reg_note += f" • AI auto-classified to {category.name}"
+
     db.add(
         ComplaintStatusHistory(
             complaint_id=complaint.id,
             from_status=None,
             to_status=initial_status,
             changed_by_id=actor.id if actor else None,
-            remarks=f"Grievance registered via {payload.channel} ({routing_method})",
+            remarks=reg_note,
             is_public=True,
         )
     )
@@ -1062,6 +1095,161 @@ def submit_citizen_feedback(
     return complaint
 
 
+def reopen_complaint(
+    db: Session,
+    *,
+    complaint: Complaint,
+    payload: ComplaintReopenRequest,
+    actor: User,
+    ip_address: str | None = None,
+) -> Complaint:
+    """Allow owning citizen or authorized official to reopen a resolved or closed grievance."""
+    assert_complaint_access(db, complaint, actor)
+    if complaint.status not in {
+        ComplaintStatus.RESOLVED.value,
+        ComplaintStatus.CLOSED.value,
+        ComplaintStatus.REJECTED.value,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only resolved, closed, or rejected complaints can be reopened",
+        )
+
+    prev = complaint.status
+    now = utcnow()
+    policy = resolve_sla_policy(
+        db,
+        department_id=complaint.department_id,
+        category_id=complaint.category_id,
+        jurisdiction_id=complaint.jurisdiction_id,
+        priority=complaint.priority,
+    )
+    _, res_due = calculate_sla_deadlines(policy, base_time=now)
+    complaint.status = ComplaintStatus.REOPENED.value
+    complaint.closed_at = None
+    complaint.is_overdue = False
+    complaint.sla_due_at = res_due
+
+    prefix = (
+        "Reopened by citizen" if actor.role == UserRole.CITIZEN.value else "Reopened by official"
+    )
+    db.add(
+        ComplaintStatusHistory(
+            complaint_id=complaint.id,
+            from_status=prev,
+            to_status=ComplaintStatus.REOPENED.value,
+            changed_by_id=actor.id,
+            remarks=f"{prefix}: {payload.reason.strip()}",
+            is_public=True,
+        )
+    )
+    if complaint.assigned_officer_id and complaint.assigned_officer_id != actor.id:
+        dispatch_notification(
+            db,
+            user_id=complaint.assigned_officer_id,
+            complaint_id=complaint.id,
+            channel=NotificationChannel.IN_APP,
+            subject=f"Grievance Reopened: {complaint.tracking_number}",
+            body=payload.reason.strip()[:400],
+        )
+
+    record_audit_event(
+        db,
+        actor_id=actor.id,
+        actor_role=actor.role,
+        action="COMPLAINT_REOPENED",
+        resource_type="complaint",
+        resource_id=str(complaint.id),
+        details={"from_status": prev, "reason": payload.reason.strip()},
+        ip_address=ip_address,
+    )
+    db.commit()
+    db.refresh(complaint)
+    return complaint
+
+
+def _issue_receipt_token(complaint: Complaint) -> str:
+    return hash_token_hmac(
+        f"{complaint.id}:{complaint.tracking_number}", context="pdf_receipt"
+    )
+
+
+def build_complaint_acknowledgement_pdf(db: Session, *, complaint: Complaint) -> bytes:
+    """Render PDF acknowledgement receipt for a grievance."""
+    return generate_complaint_acknowledgement_pdf(
+        tracking_number=complaint.tracking_number,
+        title=complaint.title,
+        status=complaint.status,
+        priority=complaint.priority,
+        category_name=complaint.category.name if complaint.category else None,
+        department_name=complaint.department.name if complaint.department else None,
+        jurisdiction_name=complaint.jurisdiction.name if complaint.jurisdiction else None,
+        officer_name=complaint.assigned_officer.full_name if complaint.assigned_officer else None,
+        created_at=complaint.created_at,
+        sla_ack_due_at=complaint.sla_ack_due_at,
+        sla_due_at=complaint.sla_due_at,
+        resolution_summary=complaint.resolution_summary,
+    )
+
+
+def request_tracking_otp_with_metadata(
+    db: Session,
+    *,
+    tracking_number: str,
+    phone_last4: str | None = None,
+    enforce_cooldown: bool = False,
+) -> TrackingOTPResponse:
+    """Issue a tracking OTP and return structured expiry, resend, and masked-phone metadata."""
+    settings = get_settings()
+    tn = tracking_number.strip().upper()
+    complaint = db.execute(
+        select(Complaint).where(Complaint.tracking_number == tn)
+    ).scalar_one_or_none()
+    if not complaint:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Complaint not found")
+    if phone_last4 and not complaint.citizen_phone.endswith(phone_last4):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Phone verification mismatch"
+        )
+
+    cooldown_sec = 30
+    if enforce_cooldown:
+        latest = db.execute(
+            select(CitizenTrackingToken)
+            .where(
+                CitizenTrackingToken.complaint_id == complaint.id,
+                CitizenTrackingToken.token_kind == TrackingTokenKind.TRACKING_OTP.value,
+                CitizenTrackingToken.is_revoked.is_(False),
+            )
+            .order_by(CitizenTrackingToken.created_at.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        if latest:
+            elapsed = (utcnow() - _ensure_aware(latest.created_at)).total_seconds()
+            if elapsed < cooldown_sec:
+                wait = max(1, int(cooldown_sec - elapsed))
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"Please wait {wait}s before resending OTP.",
+                )
+
+    otp = request_tracking_otp(db, tracking_number=tn, phone_last4=phone_last4)
+    expires_in = settings.otp_expire_minutes * 60
+    sandbox_otp = (
+        otp if (settings.app_env != "production" and settings.sms_provider == "sandbox") else None
+    )
+    return TrackingOTPResponse(
+        message="A 6-digit tracking OTP has been sent to the citizen phone number on record.",
+        tracking_number=tn,
+        masked_phone=mask_phone(complaint.citizen_phone) or "******",
+        expires_in_seconds=expires_in,
+        expires_at=utcnow() + timedelta(seconds=expires_in),
+        max_attempts=settings.otp_max_attempts,
+        resend_cooldown_seconds=cooldown_sec,
+        sandbox_otp=sandbox_otp,
+    )
+
+
 def request_tracking_otp(
     db: Session, *, tracking_number: str, phone_last4: str | None = None
 ) -> str:
@@ -1205,17 +1393,29 @@ def _build_public_tracking_response(db: Session, complaint: Complaint) -> Public
         dept_label = complaint.department.name if complaint.department else "Department"
         next_action = f"Under review by {dept_label} ({escalation_tier_label})."
 
+    officer_designation: str | None = None
+    if complaint.assigned_officer:
+        officer_designation = complaint.assigned_officer.role.replace("_", " ").title()
+
     return PublicTrackingOut(
         tracking_number=complaint.tracking_number,
         title=complaint.title,
         status=complaint.status,
         priority=complaint.priority,
         department_name=complaint.department.name if complaint.department else None,
+        department_helpline=complaint.department.helpline_phone if complaint.department else None,
         category_name=complaint.category.name if complaint.category else None,
         jurisdiction_name=complaint.jurisdiction.name if complaint.jurisdiction else None,
+        assigned_officer_name=(
+            complaint.assigned_officer.full_name if complaint.assigned_officer else None
+        ),
+        assigned_officer_designation=officer_designation,
         is_overdue=complaint.is_overdue,
         escalation_level=complaint.escalation_level,
+        acknowledged_at=complaint.acknowledged_at,
+        sla_ack_due_at=complaint.sla_ack_due_at,
         sla_due_at=complaint.sla_due_at,
+        expected_resolution_date=complaint.sla_due_at,
         resolved_at=complaint.resolved_at,
         resolution_summary=complaint.resolution_summary,
         created_at=complaint.created_at,
@@ -1227,12 +1427,20 @@ def _build_public_tracking_response(db: Session, complaint: Complaint) -> Public
         sla_health=sla_health,
         escalation_tier_label=escalation_tier_label,
         next_expected_action=next_action,
+        receipt_token=_issue_receipt_token(complaint),
         timeline=timeline,
     )
 
 
 def verify_tracking_otp(db: Session, *, tracking_number: str, otp: str) -> PublicTrackingOut:
     tn = tracking_number.strip().upper()
+    cleaned_otp = otp.strip()
+    if len(cleaned_otp) != 6 or not cleaned_otp.isdigit():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="OTP must be a valid 6-digit numeric code.",
+        )
+
     complaint = db.execute(
         select(Complaint).where(Complaint.tracking_number == tn)
     ).scalar_one_or_none()
@@ -1250,22 +1458,71 @@ def verify_tracking_otp(db: Session, *, tracking_number: str, otp: str) -> Publi
         .limit(1)
     ).scalar_one_or_none()
 
-    if not token_row or _ensure_aware(token_row.expires_at) < utcnow():
+    if not token_row:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired tracking OTP"
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="No active tracking OTP found. Request or resend a new OTP.",
+        )
+    if _ensure_aware(token_row.expires_at) < utcnow():
+        token_row.is_revoked = True
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Tracking OTP has expired. Please request a new OTP.",
         )
     if token_row.attempts >= token_row.max_attempts:
         token_row.is_revoked = True
         db.commit()
         raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many OTP attempts"
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Maximum OTP attempts exceeded. Please request a new OTP.",
         )
-    if not verify_token_hmac(otp.strip(), token_row.token_hash, context=f"track_otp:{tn}"):
+    if not verify_token_hmac(cleaned_otp, token_row.token_hash, context=f"track_otp:{tn}"):
         token_row.attempts += 1
+        if token_row.attempts >= token_row.max_attempts:
+            token_row.is_revoked = True
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Maximum OTP attempts exceeded. Please request a new OTP.",
+            )
+        remaining = token_row.max_attempts - token_row.attempts
         db.commit()
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid tracking OTP")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Invalid tracking OTP. {remaining} attempt(s) remaining.",
+        )
 
     return _build_public_tracking_response(db, complaint)
+
+
+def verify_tracking_receipt_download(
+    db: Session,
+    *,
+    tracking_number: str,
+    claim_token: str | None = None,
+    receipt_token: str | None = None,
+) -> tuple[Complaint, bytes]:
+    tn = tracking_number.strip().upper()
+    complaint = db.execute(
+        select(Complaint).where(Complaint.tracking_number == tn)
+    ).scalar_one_or_none()
+    if not complaint:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Complaint not found")
+
+    if claim_token:
+        verify_tracking_claim_token(db, tracking_number=tn, claim_token=claim_token)
+        return complaint, build_complaint_acknowledgement_pdf(db, complaint=complaint)
+
+    if receipt_token and secrets.compare_digest(
+        receipt_token.strip(), _issue_receipt_token(complaint)
+    ):
+        return complaint, build_complaint_acknowledgement_pdf(db, complaint=complaint)
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Valid claim token or verified tracking receipt token is required.",
+    )
 
 
 def verify_tracking_claim_token(

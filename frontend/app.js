@@ -24,9 +24,18 @@ const I18N = {
     btnAiTriage: "AI Auto-Triage & Duplicate Check",
     lblCategory: "Grievance Category *",
     lblPriority: "Urgency Priority",
+    btnUseGps: "Use Device GPS",
+    btnCheckGis: "Check GIS Jurisdiction",
     btnSubmitGrievance: "Submit Grievance",
     myGrievancesHeading: "My Submitted Grievances & Notifications",
+    btnDownloadPdf: "Download PDF Receipt",
+    reopenHeading: "Reopen Grievance",
+    lblReopenReason: "Reason to Reopen (min 10 chars)",
+    btnReopen: "Reopen Complaint",
     trackOtpHeading: "Track via Verified OTP",
+    btnRequestOtp: "Request Tracking OTP",
+    btnResendOtp: "Resend OTP",
+    btnVerifyOtp: "Verify OTP & View Status",
     trackClaimHeading: "Track via Secure Claim Token",
     opsHeading: "Officer & Department Queue",
     analyticsHeading: "Performance Monitoring & SLA Analytics",
@@ -54,9 +63,18 @@ const I18N = {
     btnAiTriage: "AI వర్గీకరణ & నకిలీ తనిఖీ",
     lblCategory: "ఫిర్యాదు విభాగం *",
     lblPriority: "ప్రాధాన్యత స్థాయి",
+    btnUseGps: "పరికర GPS ఉపయోగించండి",
+    btnCheckGis: "GIS పరిధిని తనిఖీ చేయండి",
     btnSubmitGrievance: "ఫిర్యాదు సమర్పించండి",
     myGrievancesHeading: "నా ఫిర్యాదులు & నోటిఫికేషన్లు",
+    btnDownloadPdf: "PDF రసీదు డౌన్‌లోడ్ చేయండి",
+    reopenHeading: "ఫిర్యాదును మళ్లీ తెరవండి",
+    lblReopenReason: "మళ్లీ తెరవడానికి కారణం (కనీసం 10 అక్షరాలు)",
+    btnReopen: "ఫిర్యాదును రీఓపెన్ చేయండి",
     trackOtpHeading: "OTP ద్వారా ఫిర్యాదు స్థితి తెలుసుకోండి",
+    btnRequestOtp: "ట్రాకింగ్ OTP అభ్యర్థించండి",
+    btnResendOtp: "OTP మళ్లీ పంపండి",
+    btnVerifyOtp: "OTP ధృవీకరించి స్థితి చూడండి",
     trackClaimHeading: "క్లెయిమ్ టోకెన్ ద్వారా ట్రాక్ చేయండి",
     opsHeading: "అధికారి & శాఖ ఫిర్యాదుల క్యూ",
     analyticsHeading: "పనితీరు & SLA విశ్లేషణ",
@@ -80,7 +98,42 @@ const state = {
   notifCategory: "",
   pickedMapCoords: null,
   currentLang: "en",
+  otpIntervalId: null,
 };
+
+function t(key, fallback) {
+  return (I18N[state.currentLang] && I18N[state.currentLang][key]) || I18N.en[key] || fallback || key;
+}
+
+async function downloadProtectedPdf(path, filename, postBody = null) {
+  const headers = {};
+  if (state.accessToken) headers.Authorization = `Bearer ${state.accessToken}`;
+  const init = postBody
+    ? {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify(postBody),
+      }
+    : { method: "GET", headers };
+  const res = await fetch(`${API_BASE}${path}`, init);
+  if (!res.ok) {
+    let detail = `Download failed (${res.status})`;
+    try {
+      const err = await res.json();
+      detail = err.detail || detail;
+    } catch {
+      // ignore non-json error
+    }
+    throw new Error(detail);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 let refreshInFlight = null;
 
@@ -667,11 +720,15 @@ async function loadReferenceData() {
 
     const catSelect = $("c-category");
     clearElement(catSelect);
+    const autoCatOpt = makeEl("option", "", "✨ Auto-Classify Category & Department via AI");
+    autoCatOpt.value = "AUTO";
+    catSelect.appendChild(autoCatOpt);
     categories.forEach((c) => {
       const opt = makeEl("option", "", `${c.name} (${c.default_priority})`);
       opt.value = c.id;
       catSelect.appendChild(opt);
     });
+    if (categories.length) catSelect.value = categories[0].id;
 
     function populateJurisdictionSelect(selectEl, defaultLabel, includeLocalLevels = true) {
       clearElement(selectEl);
@@ -728,6 +785,22 @@ async function loadReferenceData() {
 
     const uoJur = $("uo-jur");
     populateJurisdictionSelect(uoJur, "-- Default / State --", true);
+
+    const analyticsDist = $("analytics-district-filter");
+    if (analyticsDist) {
+      clearElement(analyticsDist);
+      const allDistOpt = makeEl("option", "", "All AP Districts (Statewide / Scoped)");
+      allDistOpt.value = "";
+      analyticsDist.appendChild(allDistOpt);
+      jurisdictions
+        .filter((j) => j.level === "DISTRICT")
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .forEach((j) => {
+          const opt = makeEl("option", "", j.name);
+          opt.value = j.id;
+          analyticsDist.appendChild(opt);
+        });
+    }
 
     const jurDir = $("jurisdictions-directory");
     clearElement(jurDir);
@@ -872,6 +945,7 @@ async function openCitizenComplaintDetail(complaintId) {
       state.user.role === "CITIZEN" &&
       ["RESOLVED", "CLOSED", "REJECTED"].includes(detail.status);
     $("cit-appeal-form").classList.toggle("hidden", !canAppeal);
+    $("cit-reopen-form").classList.toggle("hidden", !canAppeal);
   } catch (err) {
     showBanner(err.message, true);
   }
@@ -965,13 +1039,31 @@ function renderTrackingResult(data) {
 
   const hdr = makeEl("div", "card-header-row");
   hdr.appendChild(makeEl("h3", "", `${data.tracking_number}: ${data.title}`));
+  const hdrRight = makeEl("div", "inline-actions");
   const slaCls =
     data.sla_health === "OVERDUE"
       ? "badge badge-danger"
       : data.sla_health === "WARNING"
         ? "badge badge-warn"
         : "badge badge-ok";
-  hdr.appendChild(makeEl("span", slaCls, `SLA: ${data.sla_health || "ON_TRACK"}`));
+  hdrRight.appendChild(makeEl("span", slaCls, `SLA: ${data.sla_health || "ON_TRACK"}`));
+  if (data.receipt_token) {
+    const pdfBtn = makeEl("button", "btn btn-secondary btn-sm", t("btnDownloadPdf", "Download PDF Receipt"));
+    pdfBtn.type = "button";
+    pdfBtn.addEventListener("click", async () => {
+      try {
+        await downloadProtectedPdf(
+          "/tracking/acknowledgement.pdf",
+          `CivicPulse-Ack-${data.tracking_number}.pdf`,
+          { tracking_number: data.tracking_number, receipt_token: data.receipt_token }
+        );
+      } catch (err) {
+        showBanner(err.message, true);
+      }
+    });
+    hdrRight.appendChild(pdfBtn);
+  }
+  hdr.appendChild(hdrRight);
   box.appendChild(hdr);
 
   // 5-stage visual stepper
@@ -994,20 +1086,53 @@ function renderTrackingResult(data) {
         ? `${data.sla_remaining_hours}h remaining`
         : `${Math.abs(data.sla_remaining_hours)}h overdue`
       : "N/A";
-  box.appendChild(
-    makeEl(
-      "p",
-      "small top-gap",
-      `Progress: ${data.progress_pct || 0}% (${data.current_stage || data.status}) | Priority: ${data.priority} | Dept: ${data.department_name || "N/A"} | Jurisdiction: ${data.jurisdiction_name || "N/A"} | SLA Window: ${remText}`
-    )
-  );
-  box.appendChild(
+  const expResRaw = data.expected_resolution_date || data.sla_due_at;
+  const expResText = expResRaw ? new Date(expResRaw).toLocaleString() : "Pending SLA";
+
+  // Phase 2 Dashboard Info Cards: Officer Details + Expected Resolution Date + Next Action
+  const dashGrid = makeEl("div", "kpi-grid top-gap");
+  const officerCard = makeEl("div", "kpi-card");
+  officerCard.appendChild(makeEl("div", "kpi-label", "Assigned Officer & Department"));
+  officerCard.appendChild(
     makeEl(
       "div",
-      "list-item small",
-      `Handling Tier: ${data.escalation_tier_label || "Officer"} — ${data.next_expected_action || ""}`
+      "small",
+      data.assigned_officer_name
+        ? `${data.assigned_officer_name} (${data.assigned_officer_designation || "Officer"})`
+        : "Awaiting Officer Allotment"
     )
   );
+  officerCard.appendChild(
+    makeEl(
+      "div",
+      "muted small",
+      `${data.department_name || "General"}${data.department_helpline ? ` • Helpline: ${data.department_helpline}` : ""}`
+    )
+  );
+
+  const resDateCard = makeEl("div", "kpi-card");
+  resDateCard.appendChild(makeEl("div", "kpi-label", "Expected Resolution Date"));
+  resDateCard.appendChild(makeEl("div", "small", expResText));
+  resDateCard.appendChild(
+    makeEl(
+      "div",
+      "muted small",
+      data.resolved_at
+        ? `Resolved: ${new Date(data.resolved_at).toLocaleString()}`
+        : `Window: ${remText} | Priority: ${data.priority}`
+    )
+  );
+
+  const tierCard = makeEl("div", "kpi-card");
+  tierCard.appendChild(makeEl("div", "kpi-label", `Jurisdiction & Tier (${data.progress_pct || 0}%)`));
+  tierCard.appendChild(makeEl("div", "small", `${data.jurisdiction_name || "AP"} • ${data.escalation_tier_label || "Officer"}`));
+  tierCard.appendChild(makeEl("div", "muted small", data.next_expected_action || data.current_stage));
+
+  dashGrid.appendChild(officerCard);
+  dashGrid.appendChild(resDateCard);
+  dashGrid.appendChild(tierCard);
+  box.appendChild(dashGrid);
+
   if (data.resolution_summary) {
     box.appendChild(makeEl("p", "small top-gap", `Resolution: ${data.resolution_summary}`));
   }
@@ -1249,14 +1374,36 @@ async function loadOpsQueue() {
   const prioVal = $("ops-filter-priority").value;
   const qVal = $("ops-search-q").value.trim();
   const overdueOnly = $("ops-filter-overdue").checked;
+  const mineOnly = $("ops-filter-mine") && $("ops-filter-mine").checked;
   if (statusVal) params.set("status", statusVal);
   if (prioVal) params.set("priority", prioVal);
   if (qVal) params.set("q", qVal);
+  if (mineOnly) params.set("assigned_to_me", "true");
   if (overdueOnly) params.set("overdue_only", "true");
   const query = params.toString() ? `?${params.toString()}` : "";
 
   try {
     const rows = await apiFetch(`/complaints${query}`);
+    const kpiStrip = $("ops-kpi-strip");
+    if (kpiStrip) {
+      clearElement(kpiStrip);
+      const myCount = state.user ? rows.filter((c) => c.assigned_officer_id === state.user.id).length : 0;
+      const openCount = rows.filter((c) => !["RESOLVED", "CLOSED", "REJECTED"].includes(c.status)).length;
+      const overdueCount = rows.filter((c) => c.is_overdue).length;
+      const escCount = rows.filter((c) => (c.escalation_level || 0) > 0).length;
+      [
+        ["In Queue", rows.length],
+        ["My Assigned", myCount],
+        ["Active Open", openCount],
+        ["Overdue", overdueCount],
+        ["Escalated", escCount],
+      ].forEach(([lbl, val]) => {
+        const card = makeEl("div", "kpi-card");
+        card.appendChild(makeEl("div", "kpi-label", lbl));
+        card.appendChild(makeEl("div", "kpi-value", val));
+        kpiStrip.appendChild(card);
+      });
+    }
     const tbody = $("ops-queue-tbody");
     clearElement(tbody);
     rows.forEach((c) => {
@@ -1362,9 +1509,14 @@ function renderBarChart(container, entries) {
   });
 }
 
+function getAnalyticsJurQuery(prefix = "?") {
+  const jurId = $("analytics-district-filter")?.value || "";
+  return jurId ? `${prefix}jurisdiction_id=${encodeURIComponent(jurId)}` : "";
+}
+
 async function loadFeedbackSummary() {
   try {
-    const fb = await apiFetch("/analytics/feedback-summary");
+    const fb = await apiFetch(`/analytics/feedback-summary${getAnalyticsJurQuery("?")}`);
     const dist = fb.rating_distribution || {};
     renderBarChart($("feedback-bars"), [
       ["5 Stars", dist["5"] || 0],
@@ -1428,7 +1580,7 @@ async function loadAutomationStatus() {
 
 async function loadAnalytics() {
   try {
-    const data = await apiFetch("/analytics/advanced");
+    const data = await apiFetch(`/analytics/advanced${getAnalyticsJurQuery("?")}`);
     const kpiGrid = $("kpi-cards");
     clearElement(kpiGrid);
     const cards = [
@@ -1824,8 +1976,9 @@ function wireEvents() {
 
   $("complaint-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const catVal = $("c-category").value;
     const payload = {
-      category_id: $("c-category").value,
+      category_id: catVal === "AUTO" || !catVal ? null : catVal,
       priority: $("c-priority").value || null,
       title: $("c-title").value,
       description: $("c-desc").value,
@@ -1849,13 +2002,40 @@ function wireEvents() {
       clearElement(box);
       box.classList.remove("hidden");
       box.appendChild(makeEl("strong", "", `Registered! Tracking Number: ${res.complaint.tracking_number}`));
+      box.appendChild(makeEl("p", "small", `Dept: ${res.complaint.department_name || ""} | Jurisdiction: ${res.complaint.jurisdiction_name || "AP"} | Expected Resolution: ${res.complaint.sla_due_at ? new Date(res.complaint.sla_due_at).toLocaleString() : "TBD"}`));
       box.appendChild(makeEl("p", "small", `Secure Claim Token (save now, shown once): ${res.claim_token}`));
+      const pdfBtn = makeEl("button", "btn btn-secondary btn-sm top-gap", t("btnDownloadPdf", "Download PDF Receipt"));
+      pdfBtn.type = "button";
+      const savedTn = res.complaint.tracking_number;
+      const savedToken = res.claim_token;
+      pdfBtn.addEventListener("click", async () => {
+        try {
+          await downloadProtectedPdf(
+            "/tracking/acknowledgement.pdf",
+            `CivicPulse-Ack-${savedTn}.pdf`,
+            { tracking_number: savedTn, claim_token: savedToken }
+          );
+        } catch (err) {
+          showBanner(err.message, true);
+        }
+      });
+      box.appendChild(pdfBtn);
       $("complaint-form").reset();
       syncManualJurisdictionCascade("reset");
       $("ai-triage-result").classList.add("hidden");
       showBanner(`Grievance ${res.complaint.tracking_number} submitted.`);
       loadPublicTransparency();
       if (state.user) loadCitizenComplaints();
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
+  $("btn-download-cit-pdf").addEventListener("click", async () => {
+    const cid = state.selectedCitizenComplaintId;
+    if (!cid) return;
+    try {
+      await downloadProtectedPdf(`/complaints/${cid}/acknowledgement.pdf`, `CivicPulse-Ack-${cid}.pdf`);
     } catch (err) {
       showBanner(err.message, true);
     }
@@ -1918,6 +2098,24 @@ function wireEvents() {
     }
   });
 
+  $("cit-reopen-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const cid = state.selectedCitizenComplaintId;
+    if (!cid) return;
+    try {
+      await apiFetch(`/complaints/${cid}/reopen`, {
+        method: "POST",
+        body: JSON.stringify({ reason: $("cit-reopen-reason").value }),
+      });
+      $("cit-reopen-reason").value = "";
+      showBanner("Grievance reopened and reassigned for fresh review.");
+      openCitizenComplaintDetail(cid);
+      loadCitizenComplaints();
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
   $("cit-appeal-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const cid = state.selectedCitizenComplaintId;
@@ -1945,34 +2143,118 @@ function wireEvents() {
     }
   });
 
-  $("track-otp-req-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
+  const showOtpError = (msg) => {
+    const errEl = $("otp-error-msg");
+    if (!errEl) return;
+    if (!msg) {
+      errEl.classList.add("hidden");
+      errEl.textContent = "";
+    } else {
+      errEl.classList.remove("hidden");
+      errEl.textContent = msg;
+    }
+  };
+
+  const renderOtpStatus = (meta) => {
+    if (state.otpIntervalId) {
+      clearInterval(state.otpIntervalId);
+      state.otpIntervalId = null;
+    }
+    const statusBox = $("otp-status-box");
+    const resendBtn = $("btn-resend-tracking-otp");
+    if (!statusBox || !resendBtn) return;
+    const expiresAtMs = Date.now() + (meta.expires_in_seconds || 600) * 1000;
+    const cooldownMs = Date.now() + (meta.resend_cooldown_seconds || 30) * 1000;
+
+    const tick = () => {
+      const remExp = Math.max(0, Math.ceil((expiresAtMs - Date.now()) / 1000));
+      const remCd = Math.max(0, Math.ceil((cooldownMs - Date.now()) / 1000));
+      const mins = String(Math.floor(remExp / 60)).padStart(2, "0");
+      const secs = String(remExp % 60).padStart(2, "0");
+      clearElement(statusBox);
+      statusBox.classList.remove("hidden");
+      statusBox.appendChild(
+        makeEl(
+          "div",
+          "small",
+          remExp > 0
+            ? `OTP sent to ${meta.masked_phone} • Expires in ${mins}:${secs} (Max ${meta.max_attempts} attempts)`
+            : "OTP has expired. Click Resend OTP to request a fresh code."
+        )
+      );
+      if (meta.sandbox_otp && remExp > 0) {
+        statusBox.appendChild(
+          makeEl("div", "small muted", `Sandbox Dev OTP Preview: ${meta.sandbox_otp}`)
+        );
+      }
+      if (remCd > 0) {
+        resendBtn.disabled = true;
+        resendBtn.textContent = `${t("btnResendOtp", "Resend OTP")} (${remCd}s)`;
+      } else {
+        resendBtn.disabled = false;
+        resendBtn.textContent = t("btnResendOtp", "Resend OTP");
+      }
+      if (remExp <= 0 && remCd <= 0 && state.otpIntervalId) {
+        clearInterval(state.otpIntervalId);
+        state.otpIntervalId = null;
+      }
+    };
+    tick();
+    state.otpIntervalId = setInterval(tick, 1000);
+  };
+
+  const requestOrResendOtp = async (isResend = false) => {
+    showOtpError("");
+    const tn = $("t-otp-number").value.trim().toUpperCase();
+    const last4 = $("t-otp-last4").value.trim();
+    if (!tn || tn.length < 6) {
+      showOtpError("Enter a valid Tracking Number (e.g., AP-CP-2026-XXXXXX).");
+      return;
+    }
+    if (!/^[0-9]{4}$/.test(last4)) {
+      showOtpError("Enter exact 4 digits of your registered mobile number.");
+      return;
+    }
     try {
-      const res = await apiFetch("/tracking/otp/request", {
+      const endpoint = isResend ? "/tracking/otp/resend" : "/tracking/otp/request";
+      const res = await apiFetch(endpoint, {
         method: "POST",
-        body: JSON.stringify({
-          tracking_number: $("t-otp-number").value,
-          phone_last4: $("t-otp-last4").value,
-        }),
+        body: JSON.stringify({ tracking_number: tn, phone_last4: last4 }),
       });
+      renderOtpStatus(res);
       showBanner(res.message);
     } catch (err) {
+      showOtpError(err.message);
       showBanner(err.message, true);
     }
+  };
+
+  $("track-otp-req-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await requestOrResendOtp(false);
+  });
+
+  $("btn-resend-tracking-otp").addEventListener("click", async () => {
+    await requestOrResendOtp(true);
   });
 
   $("track-otp-verify-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    showOtpError("");
+    const tn = $("t-otp-number").value.trim().toUpperCase();
+    const otpCode = $("t-otp-code").value.trim();
+    if (!/^[0-9]{6}$/.test(otpCode)) {
+      showOtpError("OTP must be a valid 6-digit numeric code.");
+      return;
+    }
     try {
       const res = await apiFetch("/tracking/otp/verify", {
         method: "POST",
-        body: JSON.stringify({
-          tracking_number: $("t-otp-number").value,
-          otp: $("t-otp-code").value,
-        }),
+        body: JSON.stringify({ tracking_number: tn, otp: otpCode }),
       });
       renderTrackingResult(res);
     } catch (err) {
+      showOtpError(err.message);
       showBanner(err.message, true);
     }
   });
@@ -2115,6 +2397,9 @@ function wireEvents() {
   });
 
   $("btn-load-ops-queue").addEventListener("click", loadOpsQueue);
+  if ($("ops-filter-mine")) {
+    $("ops-filter-mine").addEventListener("change", loadOpsQueue);
+  }
   $("btn-load-appeals").addEventListener("click", loadAppeals);
 
   $("ops-status-form").addEventListener("submit", async (e) => {
@@ -2265,11 +2550,14 @@ function wireEvents() {
   });
 
   $("btn-load-analytics").addEventListener("click", loadAnalytics);
+  if ($("analytics-district-filter")) {
+    $("analytics-district-filter").addEventListener("change", loadAnalytics);
+  }
   $("btn-refresh-automation").addEventListener("click", loadAutomationStatus);
 
   $("btn-live-report-html").addEventListener("click", async () => {
     try {
-      const htmlText = await apiFetch("/analytics/live-report?format=html");
+      const htmlText = await apiFetch(`/analytics/live-report?format=html${getAnalyticsJurQuery("&")}`);
       const blob = new Blob([htmlText], { type: "text/html;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       window.open(url, "_blank", "noopener,noreferrer");
@@ -2280,7 +2568,7 @@ function wireEvents() {
 
   $("btn-live-report-json").addEventListener("click", async () => {
     try {
-      const rep = await apiFetch("/analytics/live-report?format=json");
+      const rep = await apiFetch(`/analytics/live-report?format=json${getAnalyticsJurQuery("&")}`);
       const box = $("live-report-preview");
       clearElement(box);
       box.classList.remove("hidden");
@@ -2385,7 +2673,7 @@ function wireEvents() {
 
   $("btn-export-csv").addEventListener("click", async () => {
     try {
-      const csv = await apiFetch("/analytics/export.csv");
+      const csv = await apiFetch(`/analytics/export.csv${getAnalyticsJurQuery("?")}`);
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");

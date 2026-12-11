@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -12,6 +12,8 @@ from app.schemas.complaint import (
     PublicTrackingOut,
     TrackingClaimRequest,
     TrackingOTPRequest,
+    TrackingOTPResponse,
+    TrackingReceiptDownloadRequest,
     TrackingVerifyOTPRequest,
 )
 from app.services import complaint_service
@@ -20,19 +22,34 @@ router = APIRouter(prefix="/tracking", tags=["Public Citizen Tracking"])
 settings = get_settings()
 
 
-@router.post("/otp/request")
+@router.post("/otp/request", response_model=TrackingOTPResponse)
 @limiter.limit(settings.rate_limit_otp)
 def request_tracking_otp(
     request: Request,
     payload: TrackingOTPRequest,
     db: Session = Depends(get_db),
-) -> dict[str, str]:
-    complaint_service.request_tracking_otp(
-        db, tracking_number=payload.tracking_number, phone_last4=payload.phone_last4
+) -> TrackingOTPResponse:
+    return complaint_service.request_tracking_otp_with_metadata(
+        db,
+        tracking_number=payload.tracking_number,
+        phone_last4=payload.phone_last4,
+        enforce_cooldown=False,
     )
-    return {
-        "message": "A 6-digit tracking OTP has been sent to the citizen phone number on record."
-    }
+
+
+@router.post("/otp/resend", response_model=TrackingOTPResponse)
+@limiter.limit(settings.rate_limit_otp)
+def resend_tracking_otp(
+    request: Request,
+    payload: TrackingOTPRequest,
+    db: Session = Depends(get_db),
+) -> TrackingOTPResponse:
+    return complaint_service.request_tracking_otp_with_metadata(
+        db,
+        tracking_number=payload.tracking_number,
+        phone_last4=payload.phone_last4,
+        enforce_cooldown=True,
+    )
 
 
 @router.post("/otp/verify", response_model=PublicTrackingOut)
@@ -56,4 +73,29 @@ def track_with_claim_token(
 ) -> PublicTrackingOut:
     return complaint_service.verify_tracking_claim_token(
         db, tracking_number=payload.tracking_number, claim_token=payload.claim_token
+    )
+
+
+@router.post("/acknowledgement.pdf")
+@limiter.limit(settings.rate_limit_auth)
+def download_tracking_pdf(
+    request: Request,
+    payload: TrackingReceiptDownloadRequest,
+    db: Session = Depends(get_db),
+) -> Response:
+    complaint, pdf_bytes = complaint_service.verify_tracking_receipt_download(
+        db,
+        tracking_number=payload.tracking_number,
+        claim_token=payload.claim_token,
+        receipt_token=payload.receipt_token,
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="CivicPulse-Ack-{complaint.tracking_number}.pdf"'
+            ),
+            "X-Content-Type-Options": "nosniff",
+        },
     )

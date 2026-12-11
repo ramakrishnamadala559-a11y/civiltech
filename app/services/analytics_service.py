@@ -5,11 +5,12 @@ from __future__ import annotations
 import csv
 import html
 import io
+import uuid
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from app.db.base import utcnow
@@ -17,6 +18,23 @@ from app.db.models.complaint import Complaint, ComplaintStatus
 from app.db.models.jurisdiction import Department, Jurisdiction
 from app.db.models.user import User
 from app.services.complaint_service import scope_complaints_query
+from app.services.gis_service import get_descendant_jurisdiction_ids
+
+
+def _scoped_analytics_query(
+    db: Session,
+    base_query: Select,
+    *,
+    user: User,
+    jurisdiction_id: uuid.UUID | None = None,
+) -> Select:
+    q = scope_complaints_query(db, base_query, user)
+    if jurisdiction_id is not None:
+        desc_ids = get_descendant_jurisdiction_ids(db, jurisdiction_id)
+        if not desc_ids:
+            return q.where(Complaint.id.is_(None))
+        q = q.where(Complaint.jurisdiction_id.in_(desc_ids))
+    return q
 
 
 def _ensure_aware(dt: datetime) -> datetime:
@@ -31,9 +49,11 @@ def _csv_safe_cell(value: Any) -> str:
     return text
 
 
-def get_dashboard_analytics(db: Session, *, user: User) -> dict[str, Any]:
+def get_dashboard_analytics(
+    db: Session, *, user: User, jurisdiction_id: uuid.UUID | None = None
+) -> dict[str, Any]:
     """Compute scoped grievance analytics, department performance, and aging buckets."""
-    q = scope_complaints_query(db, select(Complaint), user)
+    q = _scoped_analytics_query(db, select(Complaint), user=user, jurisdiction_id=jurisdiction_id)
     complaints = db.execute(q).scalars().all()
     now = utcnow()
 
@@ -184,9 +204,16 @@ def get_dashboard_analytics(db: Session, *, user: User) -> dict[str, Any]:
     }
 
 
-def export_complaints_csv(db: Session, *, user: User) -> str:
+def export_complaints_csv(
+    db: Session, *, user: User, jurisdiction_id: uuid.UUID | None = None
+) -> str:
     """Export scoped grievances to CSV with private citizen PII redacted."""
-    q = scope_complaints_query(db, select(Complaint).order_by(Complaint.created_at.desc()), user)
+    q = _scoped_analytics_query(
+        db,
+        select(Complaint).order_by(Complaint.created_at.desc()),
+        user=user,
+        jurisdiction_id=jurisdiction_id,
+    )
     rows = db.execute(q).scalars().all()
 
     buf = io.StringIO()
@@ -268,10 +295,12 @@ def get_public_transparency_summary(db: Session) -> dict[str, Any]:
     }
 
 
-def get_advanced_admin_dashboard(db: Session, *, user: User) -> dict[str, Any]:
+def get_advanced_admin_dashboard(
+    db: Session, *, user: User, jurisdiction_id: uuid.UUID | None = None
+) -> dict[str, Any]:
     """Compute executive 14-day trends, officer leaderboard, SLA watchlist, and health score."""
-    base = get_dashboard_analytics(db, user=user)
-    q = scope_complaints_query(db, select(Complaint), user)
+    base = get_dashboard_analytics(db, user=user, jurisdiction_id=jurisdiction_id)
+    q = _scoped_analytics_query(db, select(Complaint), user=user, jurisdiction_id=jurisdiction_id)
     complaints = db.execute(q).scalars().all()
     now = utcnow()
 
@@ -438,14 +467,17 @@ def get_advanced_admin_dashboard(db: Session, *, user: User) -> dict[str, Any]:
     }
 
 
-def get_feedback_summary(db: Session, *, user: User) -> dict[str, Any]:
+def get_feedback_summary(
+    db: Session, *, user: User, jurisdiction_id: uuid.UUID | None = None
+) -> dict[str, Any]:
     """Compute scoped citizen satisfaction rating distribution and non-PII feedback list."""
-    q = scope_complaints_query(
+    q = _scoped_analytics_query(
         db,
         select(Complaint)
         .where(Complaint.citizen_rating.is_not(None))
         .order_by(Complaint.updated_at.desc()),
-        user,
+        user=user,
+        jurisdiction_id=jurisdiction_id,
     )
     rows = db.execute(q).scalars().all()
     dist = {str(star): 0 for star in range(1, 6)}
@@ -477,16 +509,24 @@ def get_feedback_summary(db: Session, *, user: User) -> dict[str, Any]:
     }
 
 
-def generate_live_govt_report(db: Session, *, user: User) -> dict[str, Any]:
+def generate_live_govt_report(
+    db: Session, *, user: User, jurisdiction_id: uuid.UUID | None = None
+) -> dict[str, Any]:
     """Generate a live structured AP Government Grievance Redressal Executive Report."""
-    adv = get_advanced_admin_dashboard(db, user=user)
-    fb = get_feedback_summary(db, user=user)
+    adv = get_advanced_admin_dashboard(db, user=user, jurisdiction_id=jurisdiction_id)
+    fb = get_feedback_summary(db, user=user, jurisdiction_id=jurisdiction_id)
+    filtered_jur = db.get(Jurisdiction, jurisdiction_id) if jurisdiction_id else None
+    scope_name = (
+        filtered_jur.name
+        if filtered_jur
+        else (user.jurisdiction.name if user.jurisdiction else "Statewide / Scoped")
+    )
     return {
         "report_title": "CivicPulse AI — Andhra Pradesh Grievance Redressal Live Report",
         "generated_at": utcnow().isoformat(),
         "generated_by": user.full_name,
         "generated_by_role": user.role,
-        "jurisdiction_scope": user.jurisdiction.name if user.jurisdiction else "Statewide / Scoped",
+        "jurisdiction_scope": scope_name,
         "department_scope": user.department.name if user.department else "All Departments",
         "summary": {
             "governance_health_score": adv["governance_health_score"],

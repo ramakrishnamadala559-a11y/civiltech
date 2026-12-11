@@ -111,8 +111,8 @@
               </label>
             </div>
             <div class="inline-actions">
-              <button type="button" id="btn-detect-gps" class="btn btn-secondary btn-sm">Use Device GPS</button>
-              <button type="button" id="btn-gis-preview" class="btn btn-secondary btn-sm">Check GIS Jurisdiction</button>
+              <button type="button" id="btn-detect-gps" class="btn btn-secondary btn-sm" data-i18n="btnUseGps">Use Device GPS</button>
+              <button type="button" id="btn-gis-preview" class="btn btn-secondary btn-sm" data-i18n="btnCheckGis">Check GIS Jurisdiction</button>
             </div>
             <p id="gis-preview-result" class="muted small" aria-live="polite"></p>
             <div class="triage-box" id="manual-jurisdiction-box">
@@ -178,7 +178,10 @@
           <div id="citizen-detail-panel" class="detail-drawer hidden top-gap" role="region" aria-label="Selected Grievance Details">
             <div class="card-header-row">
               <h3 id="cit-detail-title">Grievance Details</h3>
-              <button type="button" id="btn-close-cit-detail" class="btn btn-secondary btn-sm">Close</button>
+              <div class="inline-actions">
+                <button type="button" id="btn-download-cit-pdf" class="btn btn-secondary btn-sm" data-i18n="btnDownloadPdf">Download PDF Receipt</button>
+                <button type="button" id="btn-close-cit-detail" class="btn btn-secondary btn-sm">Close</button>
+              </div>
             </div>
             <div id="cit-detail-meta" class="small muted"></div>
             <p id="cit-detail-desc"></p>
@@ -217,6 +220,14 @@
                 <textarea id="cit-feedback-text" rows="2" maxlength="1500" placeholder="Share feedback on resolution quality..."></textarea>
               </label>
               <button type="submit" class="btn btn-primary btn-sm">Submit Feedback</button>
+            </form>
+
+            <form id="cit-reopen-form" class="stack-form top-gap hidden">
+              <h4 data-i18n="reopenHeading">Reopen Grievance</h4>
+              <label for="cit-reopen-reason" data-i18n="lblReopenReason">Reason to Reopen (min 10 chars)
+                <textarea id="cit-reopen-reason" rows="2" minlength="10" maxlength="2000" required placeholder="Issue persists or incomplete resolution..."></textarea>
+              </label>
+              <button type="submit" class="btn btn-secondary btn-sm" data-i18n="btnReopen">Reopen Complaint</button>
             </form>
 
             <form id="cit-appeal-form" class="stack-form top-gap hidden">
@@ -305,13 +316,18 @@
             <label for="t-otp-last4">Last 4 digits of registered phone *
               <input id="t-otp-last4" type="text" maxlength="4" pattern="[0-9]{4}" required placeholder="3210" />
             </label>
-            <button type="submit" class="btn btn-secondary">Request Tracking OTP</button>
+            <div class="inline-actions">
+              <button type="submit" class="btn btn-secondary" data-i18n="btnRequestOtp">Request Tracking OTP</button>
+              <button type="button" id="btn-resend-tracking-otp" class="btn btn-secondary btn-sm" disabled data-i18n="btnResendOtp">Resend OTP</button>
+            </div>
           </form>
+          <div id="otp-status-box" class="triage-box hidden top-gap" aria-live="polite"></div>
+          <p id="otp-error-msg" class="muted small hidden top-gap" role="alert"></p>
           <form id="track-otp-verify-form" class="stack-form top-gap">
             <label for="t-otp-code">Enter 6-Digit OTP *
               <input id="t-otp-code" type="text" maxlength="6" pattern="[0-9]{6}" required placeholder="123456" />
             </label>
-            <button type="submit" class="btn btn-primary">Verify OTP &amp; View Status</button>
+            <button type="submit" class="btn btn-primary" data-i18n="btnVerifyOtp">Verify OTP &amp; View Status</button>
           </form>
         </article>
 
@@ -375,6 +391,10 @@
               <option value="MEDIUM">Medium</option>
               <option value="LOW">Low</option>
             </select>
+            <label class="checkbox-row small" for="ops-filter-mine">
+              <input id="ops-filter-mine" type="checkbox" />
+              <span>My Assigned</span>
+            </label>
             <label class="checkbox-row small" for="ops-filter-overdue">
               <input id="ops-filter-overdue" type="checkbox" />
               <span>Overdue</span>
@@ -382,7 +402,8 @@
             <button type="button" id="btn-load-ops-queue" class="btn btn-primary btn-sm">Refresh Queue</button>
           </div>
         </div>
-        <div class="table-wrap">
+        <div id="ops-kpi-strip" class="kpi-grid top-gap"></div>
+        <div class="table-wrap top-gap">
           <table class="data-table" aria-label="Scoped grievance queue">
             <thead>
               <tr>
@@ -404,20 +425,6 @@
       <article id="ops-detail-panel" class="card hidden top-gap">
         <h3>Grievance Action Panel: <span id="ops-selected-tracking"></span></h3>
         <div id="ops-complaint-summary" class="list-item"></div>
-        <div class="grid-2 top-gap">
-        <article class="card">
-          <h3>Citizen Feedback &amp; Satisfaction</h3>
-          <div id="feedback-bars" class="bar-chart"></div>
-          <div id="feedback-recent-list" class="list-stack top-gap"></div>
-        </article>
-        <article id="sla-automation-card" class="card">
-          <div class="card-header-row">
-            <h3>Automation Escalation Monitor</h3>
-            <button type="button" id="btn-refresh-automation" class="btn btn-secondary btn-sm">Check Rules</button>
-          </div>
-          <div id="sla-automation-summary" class="list-stack"></div>
-        </article>
-      </div>
 
       <div class="grid-2 top-gap">
           <form id="ops-status-form" class="stack-form">
@@ -467,21 +474,6 @@
           </div>
         </div>
 
-        <div class="grid-2 top-gap">
-        <article class="card">
-          <h3>Citizen Feedback &amp; Satisfaction</h3>
-          <div id="feedback-bars" class="bar-chart"></div>
-          <div id="feedback-recent-list" class="list-stack top-gap"></div>
-        </article>
-        <article id="sla-automation-card" class="card">
-          <div class="card-header-row">
-            <h3>Automation Escalation Monitor</h3>
-            <button type="button" id="btn-refresh-automation" class="btn btn-secondary btn-sm">Check Rules</button>
-          </div>
-          <div id="sla-automation-summary" class="list-stack"></div>
-        </article>
-      </div>
-
       <div class="grid-2 top-gap">
           <div>
             <h4>Comments &amp; Internal Officer Notes</h4>
@@ -523,6 +515,7 @@
       <div class="card-header-row">
         <h2 id="heading-analytics" data-i18n="analyticsHeading">Performance Monitoring &amp; SLA Analytics</h2>
         <div class="inline-actions">
+          <select id="analytics-district-filter" aria-label="Filter by district"></select>
           <button type="button" id="btn-load-analytics" class="btn btn-primary btn-sm">Refresh KPIs</button>
           <button type="button" id="btn-live-report-html" class="btn btn-secondary btn-sm">Live Govt Report (Print/HTML)</button>
           <button type="button" id="btn-live-report-json" class="btn btn-secondary btn-sm">Preview Live Report</button>

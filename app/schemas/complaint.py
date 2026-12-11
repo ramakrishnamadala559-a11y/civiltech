@@ -13,7 +13,7 @@ from app.db.models.complaint import AppealStatus, ComplaintPriority, ComplaintSt
 class ComplaintCreateRequest(BaseModel):
     title: str = Field(..., min_length=5, max_length=200)
     description: str = Field(..., min_length=15, max_length=5000)
-    category_id: uuid.UUID
+    category_id: uuid.UUID | None = None
     priority: ComplaintPriority | None = None
     latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
@@ -75,9 +75,24 @@ class ComplaintAppealReviewRequest(BaseModel):
     reopen_complaint: bool = False
 
 
+class ComplaintReopenRequest(BaseModel):
+    reason: str = Field(..., min_length=10, max_length=2000)
+
+
 class TrackingOTPRequest(BaseModel):
     tracking_number: str = Field(..., min_length=6, max_length=32)
     phone_last4: str | None = Field(default=None, min_length=4, max_length=4, pattern=r"^[0-9]{4}$")
+
+
+class TrackingOTPResponse(BaseModel):
+    message: str
+    tracking_number: str
+    masked_phone: str
+    expires_in_seconds: int
+    expires_at: datetime
+    max_attempts: int
+    resend_cooldown_seconds: int = 30
+    sandbox_otp: str | None = None
 
 
 class TrackingVerifyOTPRequest(BaseModel):
@@ -88,6 +103,12 @@ class TrackingVerifyOTPRequest(BaseModel):
 class TrackingClaimRequest(BaseModel):
     tracking_number: str = Field(..., min_length=6, max_length=32)
     claim_token: str = Field(..., min_length=16, max_length=256)
+
+
+class TrackingReceiptDownloadRequest(BaseModel):
+    tracking_number: str = Field(..., min_length=6, max_length=32)
+    claim_token: str | None = Field(default=None, min_length=16, max_length=256)
+    receipt_token: str | None = Field(default=None, min_length=16, max_length=256)
 
 
 class ComplaintSummaryOut(BaseModel):
@@ -149,11 +170,17 @@ class PublicTrackingOut(BaseModel):
     status: str
     priority: str
     department_name: str | None
+    department_helpline: str | None = None
     category_name: str | None
     jurisdiction_name: str | None
+    assigned_officer_name: str | None = None
+    assigned_officer_designation: str | None = None
     is_overdue: bool
     escalation_level: int
+    acknowledged_at: datetime | None = None
+    sla_ack_due_at: datetime | None = None
     sla_due_at: datetime | None
+    expected_resolution_date: datetime | None = None
     resolved_at: datetime | None
     resolution_summary: str | None
     created_at: datetime
@@ -165,6 +192,7 @@ class PublicTrackingOut(BaseModel):
     sla_health: str = "ON_TRACK"
     escalation_tier_label: str = "Field Officer"
     next_expected_action: str = ""
+    receipt_token: str | None = None
     timeline: list[dict]
 
 

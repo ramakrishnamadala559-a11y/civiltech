@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -43,6 +43,7 @@ from app.schemas.complaint import (
     ComplaintEscalateRequest,
     ComplaintFeedbackRequest,
     ComplaintMarkDuplicateRequest,
+    ComplaintReopenRequest,
     ComplaintStatusUpdateRequest,
     ComplaintSummaryOut,
     ComplaintTransferDepartmentRequest,
@@ -132,6 +133,8 @@ def list_complaints(
     status_filter: str | None = Query(default=None, alias="status"),
     priority: str | None = None,
     department_id: uuid.UUID | None = None,
+    jurisdiction_id: uuid.UUID | None = None,
+    assigned_to_me: bool = False,
     overdue_only: bool = False,
     search: str | None = Query(default=None, alias="q", max_length=120),
     limit: int = Query(default=50, ge=1, le=200),
@@ -148,6 +151,14 @@ def list_complaints(
         q = q.where(Complaint.priority == priority)
     if department_id:
         q = q.where(Complaint.department_id == department_id)
+    if jurisdiction_id:
+        desc_ids = complaint_service.get_descendant_jurisdiction_ids(db, jurisdiction_id)
+        if desc_ids:
+            q = q.where(Complaint.jurisdiction_id.in_(desc_ids))
+        else:
+            q = q.where(Complaint.id.is_(None))
+    if assigned_to_me:
+        q = q.where(Complaint.assigned_officer_id == current_user.id)
     if overdue_only:
         q = q.where(Complaint.is_overdue.is_(True))
     if search and search.strip():
@@ -424,3 +435,47 @@ def submit_feedback(
         db, complaint=complaint, payload=payload, actor=current_user
     )
     return complaint_service.to_detail_out(updated, include_private_pii=True)
+
+
+@router.post("/{complaint_id}/reopen", response_model=ComplaintDetailOut)
+def reopen_complaint(
+    request: Request,
+    complaint_id: uuid.UUID,
+    payload: ComplaintReopenRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ComplaintDetailOut:
+    complaint = db.get(Complaint, complaint_id)
+    if not complaint:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Complaint not found")
+    updated = complaint_service.reopen_complaint(
+        db,
+        complaint=complaint,
+        payload=payload,
+        actor=current_user,
+        ip_address=get_client_ip(request),
+    )
+    return complaint_service.to_detail_out(updated, include_private_pii=True)
+
+
+@router.get("/{complaint_id}/acknowledgement.pdf")
+def download_acknowledgement_pdf(
+    complaint_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    complaint = db.get(Complaint, complaint_id)
+    if not complaint:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Complaint not found")
+    complaint_service.assert_complaint_access(db, complaint, current_user)
+    pdf_bytes = complaint_service.build_complaint_acknowledgement_pdf(db, complaint=complaint)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="CivicPulse-Ack-{complaint.tracking_number}.pdf"'
+            ),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

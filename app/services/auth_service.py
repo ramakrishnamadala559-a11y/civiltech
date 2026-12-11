@@ -300,9 +300,18 @@ def confirm_verification(db: Session, *, target: str, purpose: str, raw_token: s
         raw_token.strip(), record.token_hash, context=f"{purpose}:{normalized_target}"
     ):
         record.attempts += 1
+        if record.attempts >= record.max_attempts:
+            record.is_consumed = True
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Maximum verification attempts exceeded. Please request a new token.",
+            )
+        remaining = record.max_attempts - record.attempts
         db.commit()
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid verification token"
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid verification token ({remaining} attempt(s) remaining)",
         )
 
     record.is_consumed = True
