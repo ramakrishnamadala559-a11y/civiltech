@@ -108,6 +108,10 @@ const state = {
   notifCategory: "",
   pickedMapCoords: null,
   currentLang: "en",
+  currentView: "citizen",
+  liveSyncInFlight: false,
+  liveSyncTimerId: null,
+  refDataLoaded: false,
   otpIntervalId: null,
   authOtpIntervalId: null,
   citizenOtpIntervalId: null,
@@ -176,6 +180,7 @@ function makeEl(tag, className, text) {
 }
 
 async function apiFetch(path, options = {}, retry = true) {
+  const method = (options.method || "GET").toUpperCase();
   const headers = new Headers(options.headers || {});
   if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -183,7 +188,26 @@ async function apiFetch(path, options = {}, retry = true) {
   if (state.accessToken) {
     headers.set("Authorization", `Bearer ${state.accessToken}`);
   }
-  const resp = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  let resp;
+  try {
+    resp = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      method,
+      cache: options.cache || "no-store",
+      headers,
+    });
+  } catch (networkErr) {
+    if (retry && method === "GET") {
+      await new Promise((r) => setTimeout(r, 400));
+      return apiFetch(path, options, false);
+    }
+    throw new Error(networkErr?.message || "Network connection unavailable");
+  }
+
+  if (retry && method === "GET" && [502, 503, 504].includes(resp.status)) {
+    await new Promise((r) => setTimeout(r, 400));
+    return apiFetch(path, options, false);
+  }
 
   if (resp.status === 401 && retry && state.refreshToken && !path.startsWith("/auth/")) {
     const refreshed = await tryRefreshToken();
@@ -193,9 +217,16 @@ async function apiFetch(path, options = {}, retry = true) {
   }
 
   const contentType = resp.headers.get("content-type") || "";
-  const data = contentType.includes("application/json")
-    ? await resp.json()
-    : await resp.text();
+  let data;
+  if (contentType.includes("application/json")) {
+    try {
+      data = await resp.json();
+    } catch {
+      data = await resp.text();
+    }
+  } else {
+    data = await resp.text();
+  }
 
   if (!resp.ok) {
     const detail =
@@ -281,6 +312,7 @@ function clearSession() {
 }
 
 function switchView(viewName) {
+  state.currentView = viewName;
   document.querySelectorAll(".view-section").forEach((sec) => {
     sec.classList.toggle("hidden", sec.id !== `view-${viewName}`);
   });
@@ -352,18 +384,27 @@ function updateRoleUI() {
   }
 }
 
+function formatLiveTime(isoStr) {
+  const dt = isoStr ? new Date(isoStr) : new Date();
+  if (Number.isNaN(dt.getTime())) return new Date().toLocaleTimeString();
+  return dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
 async function loadPublicTransparency() {
+  const bar = $("public-transparency-bar");
+  if (!bar) return;
   try {
     const s = await apiFetch("/analytics/public-summary");
-    const bar = $("public-transparency-bar");
     clearElement(bar);
     const items = [
       ["Total Grievances", s.total_grievances],
+      ["Open Live", s.open_grievances ?? Math.max(0, (s.total_grievances || 0) - (s.resolved_grievances || 0))],
       ["Resolved", s.resolved_grievances],
+      ["Overdue SLA", s.overdue_grievances ?? 0],
       ["Resolution Rate", `${s.resolution_rate_pct}%`],
-      ["Citizen Rating", s.avg_citizen_rating ? `${s.avg_citizen_rating} ★ (${s.total_ratings})` : "N/A"],
-      ["AP Departments", s.active_departments],
-      ["AP Jurisdictions", s.active_jurisdictions],
+      ["Citizen Rating", s.avg_citizen_rating ? `${s.avg_citizen_rating} ★ (${s.total_ratings})` : "No Ratings Yet"],
+      ["AP Jurisdictions", `${s.active_jurisdictions} (${s.active_departments} Depts)`],
+      ["Live Sync", formatLiveTime(s.generated_at)],
     ];
     items.forEach(([lbl, val]) => {
       const card = makeEl("div", "kpi-card");
@@ -371,8 +412,14 @@ async function loadPublicTransparency() {
       card.appendChild(makeEl("div", "kpi-value", val));
       bar.appendChild(card);
     });
-  } catch {
-    // Non-fatal
+  } catch (err) {
+    if (!bar.children.length) {
+      clearElement(bar);
+      const card = makeEl("div", "kpi-card");
+      card.appendChild(makeEl("div", "kpi-label", "Live Status"));
+      card.appendChild(makeEl("div", "kpi-value small", `Sync failed (${err.message}) — retrying...`));
+      bar.appendChild(card);
+    }
   }
 }
 
@@ -1004,6 +1051,7 @@ async function loadReferenceData() {
       o2.value = d.id;
       deptSel2.appendChild(o2);
     });
+    state.refDataLoaded = true;
   } catch (err) {
     showBanner(`Unable to load reference data: ${err.message}`, true);
   }
@@ -1228,8 +1276,13 @@ async function loadNotifications() {
       }
       container.appendChild(card);
     });
-  } catch {
-    // Non-fatal
+  } catch (err) {
+    const container = $("notifications-list");
+    if (container && !container.children.length) {
+      container.appendChild(
+        makeEl("p", "muted small", `Unable to load notifications: ${err.message}`)
+      );
+    }
   }
 }
 
@@ -2029,6 +2082,10 @@ function wireEvents() {
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       switchView(btn.dataset.view);
+      if (btn.dataset.view === "citizen" && state.user) {
+        loadCitizenComplaints();
+        loadNotifications();
+      }
       if (btn.dataset.view === "map") loadSmartMap();
       if (btn.dataset.view === "operations") loadOpsQueue();
       if (btn.dataset.view === "analytics") loadAnalytics();
@@ -3245,10 +3302,42 @@ function wireEvents() {
   });
 }
 
+async function refreshLiveData() {
+  if (state.liveSyncInFlight || document.hidden) return;
+  state.liveSyncInFlight = true;
+  try {
+    if (!state.refDataLoaded) {
+      await loadReferenceData();
+    }
+    await loadPublicTransparency();
+    if (state.currentView === "citizen" && state.user) {
+      await Promise.allSettled([loadCitizenComplaints(), loadNotifications()]);
+    } else if (state.currentView === "map") {
+      await loadSmartMap();
+    } else if (state.currentView === "operations" && state.user) {
+      await Promise.allSettled([loadOpsQueue(), loadNotifications()]);
+    } else if (state.currentView === "analytics" && state.user) {
+      await loadAnalytics();
+    }
+  } finally {
+    state.liveSyncInFlight = false;
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   wireEvents();
   updateRoleUI();
   loadReferenceData();
   loadPublicTransparency();
   loadRoleCredentials();
+  if (!state.liveSyncTimerId) {
+    state.liveSyncTimerId = setInterval(() => {
+      refreshLiveData();
+    }, 20000);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      refreshLiveData();
+    }
+  });
 });

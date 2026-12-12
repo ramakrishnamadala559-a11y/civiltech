@@ -253,11 +253,19 @@ def test_cross_department_transfer_public_summary_and_govt_ui(
     assert xfer.json()["department_id"] == str(maud_dept.id)
     assert xfer.json()["assigned_officer_id"] == str(maud_off.id)
 
-    # Public transparency summary returns non-PII counters
+    # Public transparency summary returns exact real-time non-PII counters
     pub = client.get("/api/v1/analytics/public-summary")
     assert pub.status_code == 200
-    assert pub.json()["total_grievances"] >= 1
-    assert pub.json()["active_departments"] >= 7
+    pub_json = pub.json()
+    assert pub_json["total_grievances"] >= 1
+    assert pub_json["open_grievances"] >= 1
+    assert pub_json["overdue_grievances"] >= 0
+    assert pub_json["active_departments"] >= 7
+    assert pub_json["generated_at"]
+
+    map_res = client.get("/api/v1/gis/map-data")
+    assert map_res.status_code == 200
+    assert map_res.json()["generated_at"]
 
     # Governance UI elements served without innerHTML
     html = client.get("/")
@@ -272,4 +280,6 @@ def test_cross_department_transfer_public_summary_and_govt_ui(
         assert marker in html.text
     js = client.get("/static/app.js")
     assert "access-profile" in js.text
+    assert "refreshLiveData" in js.text
+    assert "no-store" in js.text
     assert "innerHTML" not in js.text.replace("Zero-innerHTML", "")

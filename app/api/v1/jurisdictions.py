@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, get_optional_auth, require_permission
 from app.core.rbac import OFFICIAL_ROLES, Permission, UserRole
+from app.db.base import utcnow
 from app.db.models.complaint import Complaint, ComplaintStatus
 from app.db.models.jurisdiction import (
     Department,
@@ -302,7 +303,12 @@ def gis_smart_map_data(
         "min_lon": min(min_lons) if min_lons else 76.7,
         "max_lon": max(max_lons) if max_lons else 84.8,
     }
-    return {"bounds": bounds, "polygons": polygons, "hotspots": hotspots[:150]}
+    return {
+        "bounds": bounds,
+        "polygons": polygons,
+        "hotspots": hotspots[:150],
+        "generated_at": utcnow().isoformat(),
+    }
 
 
 @router.post("/gis/import", status_code=status.HTTP_201_CREATED)

@@ -266,6 +266,24 @@ def get_public_transparency_summary(db: Session) -> dict[str, Any]:
             )
         ).scalar_one()
     )
+    open_count = int(
+        db.execute(
+            select(func.count(Complaint.id)).where(
+                Complaint.status.notin_(
+                    [
+                        ComplaintStatus.RESOLVED.value,
+                        ComplaintStatus.CLOSED.value,
+                        ComplaintStatus.REJECTED.value,
+                    ]
+                )
+            )
+        ).scalar_one()
+    )
+    overdue_count = int(
+        db.execute(
+            select(func.count(Complaint.id)).where(Complaint.is_overdue.is_(True))
+        ).scalar_one()
+    )
     active_depts = int(
         db.execute(
             select(func.count(Department.id)).where(Department.is_active.is_(True))
@@ -286,7 +304,9 @@ def get_public_transparency_summary(db: Session) -> dict[str, Any]:
     )
     return {
         "total_grievances": total,
+        "open_grievances": open_count,
         "resolved_grievances": resolved,
+        "overdue_grievances": overdue_count,
         "resolution_rate_pct": round((resolved / total) * 100.0, 1) if total else 0.0,
         "active_departments": active_depts,
         "active_jurisdictions": active_jurs,
@@ -294,6 +314,7 @@ def get_public_transparency_summary(db: Session) -> dict[str, Any]:
         if avg_rating_val is not None
         else None,
         "total_ratings": total_ratings,
+        "generated_at": utcnow().isoformat(),
     }
 
 
