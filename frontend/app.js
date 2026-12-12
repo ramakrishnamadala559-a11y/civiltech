@@ -409,12 +409,6 @@ function updateRoleUI() {
   }
 }
 
-function formatLiveTime(isoStr) {
-  const dt = isoStr ? new Date(isoStr) : new Date();
-  if (Number.isNaN(dt.getTime())) return new Date().toLocaleTimeString();
-  return dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-}
-
 async function loadPublicTransparency() {
   const bar = $("public-transparency-bar");
   if (!bar) return;
@@ -429,7 +423,6 @@ async function loadPublicTransparency() {
       ["Resolution Rate", `${s.resolution_rate_pct}%`],
       ["Citizen Rating", s.avg_citizen_rating ? `${s.avg_citizen_rating} ★ (${s.total_ratings})` : "No Ratings Yet"],
       ["AP Jurisdictions", `${s.active_jurisdictions} (${s.active_departments} Depts)`],
-      ["Live Sync", formatLiveTime(s.generated_at)],
     ];
     items.forEach(([lbl, val]) => {
       const card = makeEl("div", "kpi-card");
@@ -441,7 +434,7 @@ async function loadPublicTransparency() {
     if (!bar.children.length) {
       clearElement(bar);
       const card = makeEl("div", "kpi-card");
-      card.appendChild(makeEl("div", "kpi-label", "Live Status"));
+      card.appendChild(makeEl("div", "kpi-label", "Portal Status"));
       card.appendChild(makeEl("div", "kpi-value small", `Sync failed (${err.message}) — retrying...`));
       bar.appendChild(card);
     }
