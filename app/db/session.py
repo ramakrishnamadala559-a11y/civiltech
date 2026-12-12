@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+import threading
 from collections.abc import Generator
 
 from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
@@ -23,6 +25,7 @@ def build_engine(database_url: str | None = None) -> Engine:
     }
     if url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
+        connect_args["timeout"] = 30
     else:
         engine_kwargs["pool_size"] = settings.db_pool_size
         engine_kwargs["max_overflow"] = settings.db_max_overflow
@@ -42,6 +45,7 @@ def build_engine(database_url: str | None = None) -> Engine:
 
 _engine: Engine | None = None
 _SessionLocal: sessionmaker[Session] | None = None
+_db_init_lock = threading.RLock()
 
 
 def _ensure_vercel_preview_db_ready(engine: Engine) -> None:
@@ -55,34 +59,47 @@ def _ensure_vercel_preview_db_ready(engine: Engine) -> None:
     from app.db.base import Base
     from app.db.models.jurisdiction import Jurisdiction
 
-    Base.metadata.create_all(bind=engine)
+    try:
+        Base.metadata.create_all(bind=engine, checkfirst=True)
+    except OperationalError as exc:
+        if "already exists" not in str(exc).lower():
+            raise
+
     session_factory = sessionmaker(
         bind=engine, autocommit=False, autoflush=False, expire_on_commit=False
     )
     with session_factory() as db:
         has_jurisdictions = db.execute(select(func.count(Jurisdiction.id))).scalar_one() > 0
         if not has_jurisdictions:
-            seed_reference_data(db, include_synthetic_boundaries=True)
-            seed_role_accounts(db)
+            try:
+                seed_reference_data(db, include_synthetic_boundaries=True)
+                seed_role_accounts(db)
+            except IntegrityError:
+                db.rollback()
 
 
 def get_engine() -> Engine:
     global _engine
     if _engine is None:
-        _engine = build_engine()
-        _ensure_vercel_preview_db_ready(_engine)
+        with _db_init_lock:
+            if _engine is None:
+                engine = build_engine()
+                _ensure_vercel_preview_db_ready(engine)
+                _engine = engine
     return _engine
 
 
 def get_session_factory() -> sessionmaker[Session]:
     global _SessionLocal
     if _SessionLocal is None:
-        _SessionLocal = sessionmaker(
-            bind=get_engine(),
-            autocommit=False,
-            autoflush=False,
-            expire_on_commit=False,
-        )
+        with _db_init_lock:
+            if _SessionLocal is None:
+                _SessionLocal = sessionmaker(
+                    bind=get_engine(),
+                    autocommit=False,
+                    autoflush=False,
+                    expire_on_commit=False,
+                )
     return _SessionLocal
 
 
