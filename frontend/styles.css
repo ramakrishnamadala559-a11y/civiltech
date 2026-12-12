@@ -1156,6 +1156,12 @@ body.is-authenticated #landing-website-sections {
   color: var(--muted);
 }
 
+.optional-auth-field summary {
+  cursor: pointer;
+  user-select: none;
+  font-weight: 600;
+}
+
 .site-footer {
   position: relative;
   z-index: 1;

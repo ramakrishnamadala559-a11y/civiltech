@@ -417,13 +417,13 @@ async function loadPublicTransparency() {
     clearElement(bar);
     const items = [
       ["Total Grievances", s.total_grievances],
-      ["Open Live", s.open_grievances ?? Math.max(0, (s.total_grievances || 0) - (s.resolved_grievances || 0))],
+      ["Open Grievances", s.open_grievances ?? Math.max(0, (s.total_grievances || 0) - (s.resolved_grievances || 0))],
       ["Resolved", s.resolved_grievances],
-      ["Overdue SLA", s.overdue_grievances ?? 0],
       ["Resolution Rate", `${s.resolution_rate_pct}%`],
-      ["Citizen Rating", s.avg_citizen_rating ? `${s.avg_citizen_rating} ★ (${s.total_ratings})` : "No Ratings Yet"],
-      ["AP Jurisdictions", `${s.active_jurisdictions} (${s.active_departments} Depts)`],
     ];
+    if (s.total_ratings > 0 && s.avg_citizen_rating) {
+      items.push(["Citizen Rating", `${s.avg_citizen_rating} ★`]);
+    }
     items.forEach(([lbl, val]) => {
       const card = makeEl("div", "kpi-card");
       card.appendChild(makeEl("div", "kpi-label", lbl));
@@ -435,7 +435,7 @@ async function loadPublicTransparency() {
       clearElement(bar);
       const card = makeEl("div", "kpi-card");
       card.appendChild(makeEl("div", "kpi-label", "Portal Status"));
-      card.appendChild(makeEl("div", "kpi-value small", `Sync failed (${err.message}) — retrying...`));
+      card.appendChild(makeEl("div", "kpi-value small", `Unavailable (${err.message})`));
       bar.appendChild(card);
     }
   }
@@ -2082,10 +2082,13 @@ async function loadRoleCredentials() {
     const creds = await apiFetch("/auth/role-credentials");
     state.devRoleCreds = Array.isArray(creds) ? creds : [];
     clearElement(btnWrap);
+    const parentDetails = box.closest("details");
     if (!state.devRoleCreds.length) {
       box.classList.add("hidden");
+      if (parentDetails) parentDetails.classList.add("hidden");
       return;
     }
+    if (parentDetails) parentDetails.classList.remove("hidden");
     state.devRoleCreds.forEach((c) => {
       const btn = makeEl("button", "btn btn-secondary btn-sm", c.label || c.role);
       btn.type = "button";

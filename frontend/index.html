@@ -16,13 +16,6 @@
   </div>
   <a href="#main-content" class="skip-link">Skip to main content</a>
 
-  <div class="top-utility-bar">
-    <div class="container utility-inner">
-      <span>Andhra Pradesh Integrated Civic Grievance Portal &bull; 26 Districts &bull; 7 Departments</span>
-      <span>Toll-Free Citizen Helpline: <strong>1902</strong> &bull; English &amp; తెలుగు Supported</span>
-    </div>
-  </div>
-
   <header class="site-header" role="banner">
     <div class="container header-inner">
       <div class="brand">
@@ -812,15 +805,14 @@
         <div id="auth-landing-hero" class="hero-showcase">
           <div class="hero-eyebrow">
             <span class="live-dot" aria-hidden="true"></span>
-            <span>Andhra Pradesh Digital Redressal Grid &bull; Live</span>
+            <span>Andhra Pradesh Citizen Grievance Portal</span>
           </div>
           <h2 class="hero-title">
-            Transparent Civic Resolution,
-            <span class="hero-gradient-text">Powered by AI &amp; GIS.</span>
+            Faster Civic Resolution,
+            <span class="hero-gradient-text">Across Andhra Pradesh.</span>
           </h2>
           <p class="hero-lead">
-            Submit grievances with live geo-routing across 26 districts, municipalities, and Gram Panchayats.
-            Sign in with your Citizen, Officer, or Administrator account—or verify instantly via OTP—to open your workspace.
+            Report local civic issues, attach photos, and track progress across all 26 districts, municipalities, and Gram Panchayats in one place.
           </p>
           <div class="hero-cta-row">
             <button type="button" id="hero-btn-register" class="btn btn-primary">New Citizen Sign Up</button>
@@ -829,32 +821,27 @@
           </div>
           <div class="feature-pill-grid">
             <div class="feature-pill-card">
-              <div class="feature-pill-icon" aria-hidden="true">GIS</div>
-              <h3>26-District Smart Routing</h3>
-              <p>Automatic boundary detection down to Municipal Corporation, Mandal, and Ward Secretariat.</p>
+              <div class="feature-pill-icon" aria-hidden="true">01</div>
+              <h3>District to Panchayat Coverage</h3>
+              <p>Route complaints directly to your Municipal Corporation, Municipality, Mandal, or Village Secretariat.</p>
             </div>
             <div class="feature-pill-card">
-              <div class="feature-pill-icon" aria-hidden="true">AI</div>
-              <h3>Bilingual AI Triage</h3>
-              <p>English &amp; Telugu classification, duplicate detection, and department assignment in seconds.</p>
+              <div class="feature-pill-icon" aria-hidden="true">02</div>
+              <h3>English &amp; తెలుగు Support</h3>
+              <p>Smart categorization, duplicate checks, and bilingual voice or text assistance.</p>
             </div>
             <div class="feature-pill-card">
-              <div class="feature-pill-icon" aria-hidden="true">SLA</div>
-              <h3>Tamper-Evident Audit</h3>
-              <p>Real-time SLA escalation timers, PDF receipts, and hash-chained accountability logs.</p>
+              <div class="feature-pill-icon" aria-hidden="true">03</div>
+              <h3>Transparent Ticket Tracking</h3>
+              <p>Real-time status timelines, official PDF receipts, and resolution feedback.</p>
             </div>
-          </div>
-          <div class="hero-trust-footer">
-            <span>WCAG 2.1 AA Accessible</span>
-            <span>Role-Scoped Govt Hierarchy</span>
-            <span>End-to-End Encrypted Tokens</span>
           </div>
         </div>
 
         <article class="card auth-portal-card">
           <div class="auth-portal-header">
-            <h2 id="heading-auth" data-i18n="authHeading">Portal Access &amp; Security</h2>
-            <p>Choose your sign-in method or create a new citizen account to continue.</p>
+            <h2 id="heading-auth" data-i18n="authHeading">Sign In</h2>
+            <p>Access your Citizen or Official workspace, or verify with OTP.</p>
           </div>
 
           <div class="auth-tabs" role="tablist" aria-label="Authentication methods">
@@ -865,9 +852,9 @@
 
           <div id="auth-pane-signin">
             <form id="login-form" class="stack-form">
-              <label for="l-role">Login Role (Optional Role Check / Quick Fill)
+              <label for="l-role">Account Role (Optional)
                 <select id="l-role">
-                  <option value="">-- Any Role (Auto-detect) --</option>
+                  <option value="">-- Auto-detect from email --</option>
                   <option value="CITIZEN">Citizen (Submit &amp; Track)</option>
                   <option value="GOVERNMENT_OFFICIAL">Government Official (Assigned Complaints)</option>
                   <option value="SECRETARIAT_OFFICER">Secretariat Officer (Ward / Village)</option>
@@ -886,17 +873,22 @@
               <label for="l-password">Password *
                 <input id="l-password" type="password" required autocomplete="current-password" placeholder="Enter your password" />
               </label>
-              <label for="l-totp">TOTP MFA Code (if enabled)
-                <input id="l-totp" type="text" maxlength="12" placeholder="6-digit code or backup code" />
-              </label>
+              <details class="optional-auth-field">
+                <summary class="small muted">Have an authenticator (MFA) code?</summary>
+                <label for="l-totp" class="top-gap">TOTP MFA Code
+                  <input id="l-totp" type="text" maxlength="12" placeholder="6-digit code or backup code" />
+                </label>
+              </details>
               <button type="submit" class="btn btn-primary">Sign In to Workspace</button>
             </form>
 
-            <div id="dev-role-creds-box" class="triage-box top-gap hidden">
-              <h3>Quick Role Login (Local Dev Accounts)</h3>
-              <p class="small muted">Select a role above or click any role below to populate its demo login credentials.</p>
-              <div id="dev-role-buttons" class="inline-actions top-gap"></div>
-            </div>
+            <details class="optional-auth-field top-gap">
+              <summary class="small muted">Demo Role Presets</summary>
+              <div id="dev-role-creds-box" class="triage-box top-gap hidden">
+                <p class="small muted" style="margin-top:0">Select a demo role to fill login credentials:</p>
+                <div id="dev-role-buttons" class="inline-actions top-gap"></div>
+              </div>
+            </details>
 
             <form id="mfa-challenge-form" class="stack-form top-gap hidden">
               <h3>MFA Verification Required</h3>
@@ -989,149 +981,50 @@
       </div>
 
       <div id="landing-website-sections" class="website-showcase-stack">
-        <section class="website-section" aria-labelledby="heading-how-it-works">
-          <div class="section-intro">
-            <span class="section-eyebrow">End-to-End Redressal Flow</span>
-            <h2 id="heading-how-it-works">How CivicPulse AI Resolves Citizen Issues</h2>
-            <p class="muted">From geo-tagged submission to district-collector escalation, every stage is timestamped and verifiable.</p>
-          </div>
-          <div class="process-grid">
-            <article class="process-card">
-              <span class="process-step">01</span>
-              <h3>Raise &amp; Geo-Tag</h3>
-              <p>Submit with photos, voice input (English/తెలుగు), GPS detection, or manual District &rarr; Mandal &rarr; Panchayat selection.</p>
-            </article>
-            <article class="process-card">
-              <span class="process-step">02</span>
-              <h3>AI Triage &amp; Routing</h3>
-              <p>Automatic category classification, duplicate check, and exact GIS boundary matching to the accountable AP department.</p>
-            </article>
-            <article class="process-card">
-              <span class="process-step">03</span>
-              <h3>SLA-Bound Resolution</h3>
-              <p>Secretariat, Municipal, and District teams receive real-time SLA deadlines with automated escalation alerts if overdue.</p>
-            </article>
-            <article class="process-card">
-              <span class="process-step">04</span>
-              <h3>Verify, Rate &amp; Audit</h3>
-              <p>Track via OTP or claim token, download official PDF receipts, reopen or appeal unsatisfactory closures, and rate resolution.</p>
-            </article>
-          </div>
-        </section>
-
         <section class="website-section" aria-labelledby="heading-dept-services">
           <div class="section-intro">
-            <span class="section-eyebrow">Integrated Government Departments</span>
-            <h2 id="heading-dept-services">Core Civic Services Across Andhra Pradesh</h2>
-            <p class="muted">Unified intake connected directly to urban corporations, municipalities, and village secretariats.</p>
+            <span class="section-eyebrow">Citizen Services</span>
+            <h2 id="heading-dept-services">Departments Covered Across Andhra Pradesh</h2>
+            <p class="muted">Select any civic service category to sign in and submit or track your request.</p>
           </div>
           <div class="services-grid">
             <article class="service-card">
-              <div class="service-tag">RWS</div>
+              <div class="service-tag">Water Supply</div>
               <h3>Drinking Water &amp; Pipelines</h3>
-              <p>Pipeline leaks, contamination, overhead tanks, and rural/urban water supply scheduling.</p>
+              <p>Pipeline leaks, water quality, borewells, and municipal or rural supply scheduling.</p>
               <button type="button" class="btn btn-secondary btn-sm website-jump-btn" data-jump-auth="signin">Sign In to File</button>
             </article>
             <article class="service-card">
-              <div class="service-tag">ENERGY</div>
+              <div class="service-tag">Electricity</div>
               <h3>Power &amp; Street Lights</h3>
-              <p>Transformer faults, sparking lines, prolonged blackouts, and ward street light maintenance.</p>
+              <p>Transformer faults, outages, sparking lines, and ward street light maintenance.</p>
               <button type="button" class="btn btn-secondary btn-sm website-jump-btn" data-jump-auth="signin">Sign In to File</button>
             </article>
             <article class="service-card">
-              <div class="service-tag">MAUD</div>
-              <h3>Sanitation &amp; Urban Drainage</h3>
-              <p>Solid waste pickup, stormwater blockage, municipal drains, and urban civic upkeep.</p>
+              <div class="service-tag">Sanitation</div>
+              <h3>Sanitation &amp; Drainage</h3>
+              <p>Solid waste collection, stormwater drainage, and urban civic cleanliness.</p>
               <button type="button" class="btn btn-secondary btn-sm website-jump-btn" data-jump-auth="signin">Sign In to File</button>
             </article>
             <article class="service-card">
-              <div class="service-tag">RB</div>
+              <div class="service-tag">Infrastructure</div>
               <h3>Roads, Potholes &amp; Bridges</h3>
-              <p>Road cave-ins, damaged culverts, dangerous potholes, and public building repairs.</p>
+              <p>Damaged roads, potholes, culverts, and public building maintenance.</p>
               <button type="button" class="btn btn-secondary btn-sm website-jump-btn" data-jump-auth="signin">Sign In to File</button>
             </article>
             <article class="service-card">
-              <div class="service-tag">PRRD</div>
-              <h3>Panchayat &amp; Village Secretariats</h3>
-              <p>Gram Panchayat sanitation, local rural roads, and Ward/Village Secretariat service issues.</p>
+              <div class="service-tag">Local Bodies</div>
+              <h3>Panchayat &amp; Ward Secretariats</h3>
+              <p>Gram Panchayat works, local civic amenities, and Ward Secretariat services.</p>
               <button type="button" class="btn btn-secondary btn-sm website-jump-btn" data-jump-auth="signin">Sign In to File</button>
             </article>
             <article class="service-card">
-              <div class="service-tag">REVENUE / HMFW</div>
+              <div class="service-tag">Citizen Welfare</div>
               <h3>Revenue &amp; Public Health</h3>
-              <p>Land records, certificate delays, PHC services, sanitation drives, and mosquito control.</p>
+              <p>Certificate requests, land grievance redressal, and community public health.</p>
               <button type="button" class="btn btn-secondary btn-sm website-jump-btn" data-jump-auth="signin">Sign In to File</button>
             </article>
           </div>
-        </section>
-
-        <section class="website-section charter-faq-grid" aria-label="Service Charter and Citizen FAQs">
-          <article class="card">
-            <span class="section-eyebrow">Service Level Guarantee</span>
-            <h2>Official AP SLA Resolution Charter</h2>
-            <p class="small muted">Every registered grievance is governed by automatic acknowledgement and resolution deadlines based on urgency tier.</p>
-            <div class="table-wrap top-gap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Urgency Tier</th>
-                    <th>First Ack</th>
-                    <th>Target Resolution</th>
-                    <th>Auto-Escalation</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td><span class="badge badge-danger">CRITICAL</span></td>
-                    <td>2 Hours</td>
-                    <td>24 Hours</td>
-                    <td>L1: 12h &bull; L2: 24h &bull; L3: 48h</td>
-                  </tr>
-                  <tr>
-                    <td><span class="badge badge-warn">HIGH</span></td>
-                    <td>6 Hours</td>
-                    <td>48 Hours</td>
-                    <td>L1: 24h &bull; L2: 48h &bull; L3: 72h</td>
-                  </tr>
-                  <tr>
-                    <td><span class="badge">MEDIUM</span></td>
-                    <td>12 Hours</td>
-                    <td>72 Hours</td>
-                    <td>L1: 48h &bull; L2: 72h &bull; L3: 120h</td>
-                  </tr>
-                  <tr>
-                    <td><span class="badge badge-ok">LOW</span></td>
-                    <td>24 Hours</td>
-                    <td>120 Hours</td>
-                    <td>L1: 72h &bull; L2: 120h &bull; L3: 168h</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </article>
-
-          <article class="card">
-            <span class="section-eyebrow">Citizen Helpdesk</span>
-            <h2>Frequently Asked Questions</h2>
-            <div class="faq-list top-gap">
-              <details class="faq-item" open>
-                <summary>How do I track a grievance without signing in?</summary>
-                <p>Open <strong>Track Grievance</strong> from the top navigation or hero button, enter your <code>AP-CP-YYYY-XXXXXX</code> tracking number and either verify a 6-digit phone OTP or paste your secure claim token.</p>
-              </details>
-              <details class="faq-item">
-                <summary>Which local bodies in Andhra Pradesh are covered?</summary>
-                <p>All 26 districts along with Municipal Corporations, Municipalities, Mandal Parishads, Gram Panchayats, and Ward/Village Secretariats—detected automatically by GPS or chosen manually.</p>
-              </details>
-              <details class="faq-item">
-                <summary>Can I file or interact in Telugu and attach photo evidence?</summary>
-                <p>Yes. Switch the header language selector to <strong>తెలుగు</strong> anytime, use Voice Assistant/AI Triage, and attach up to 5 photos or PDF documents per ticket.</p>
-              </details>
-              <details class="faq-item">
-                <summary>What if an officer closes my issue without fixing it?</summary>
-                <p>Citizens can download the acknowledgement PDF, reopen resolved complaints with reasons, or escalate an official supervisory appeal directly from Citizen Portal.</p>
-              </details>
-            </div>
-          </article>
         </section>
       </div>
     </section>
@@ -1147,30 +1040,29 @@
       <div class="footer-columns">
         <div>
           <h3 class="footer-brand">CivicPulse AI &mdash; Andhra Pradesh</h3>
-          <p class="footer-desc">AI-triaged, GIS-routed citizen grievance redressal portal linking citizens directly with Ward Secretariats, Municipalities, Departments, and District Collectors.</p>
+          <p class="footer-desc">Official citizen grievance portal connecting residents with Municipal Corporations, Gram Panchayats, and District teams.</p>
         </div>
         <div>
           <h4 class="footer-heading">Portal Access</h4>
           <ul class="footer-links">
-            <li><button type="button" class="footer-link-btn website-jump-btn" data-jump-auth="signin">Citizen &amp; Officer Sign In</button></li>
-            <li><button type="button" class="footer-link-btn website-jump-btn" data-jump-auth="otp">OTP Instant Verification</button></li>
-            <li><button type="button" class="footer-link-btn website-jump-btn" data-jump-auth="register">New Citizen Registration</button></li>
+            <li><button type="button" class="footer-link-btn website-jump-btn" data-jump-auth="signin">Citizen &amp; Official Sign In</button></li>
+            <li><button type="button" class="footer-link-btn website-jump-btn" data-jump-auth="otp">OTP Verification Login</button></li>
+            <li><button type="button" class="footer-link-btn website-jump-btn" data-jump-auth="register">Create Citizen Account</button></li>
             <li><button type="button" class="footer-link-btn website-jump-btn" data-jump-view="track">Track Existing Grievance</button></li>
           </ul>
         </div>
         <div>
-          <h4 class="footer-heading">Governance &amp; Trust</h4>
+          <h4 class="footer-heading">Coverage</h4>
           <ul class="footer-links muted-list">
-            <li>26 Districts &bull; 7 State Departments</li>
-            <li>SHA-256 Hash-Chained Audit Log</li>
-            <li>WCAG 2.1 AA Accessible Interface</li>
-            <li>Automated Multi-Tier SLA Escalation</li>
+            <li>All 26 Districts of Andhra Pradesh</li>
+            <li>Municipal Corporations &amp; Municipalities</li>
+            <li>Mandal Parishads &amp; Gram Panchayats</li>
+            <li>English &amp; తెలుగు Support</li>
           </ul>
         </div>
       </div>
       <div class="footer-bottom">
-        <span>&copy; 2026 CivicPulse AI &bull; Andhra Pradesh Citizen Grievance Redressal Platform</span>
-        <span>Built for Transparent &amp; Accountable Public Service</span>
+        <span>&copy; 2026 CivicPulse AI &bull; Andhra Pradesh Citizen Grievance Redressal Portal</span>
       </div>
     </div>
   </footer>
