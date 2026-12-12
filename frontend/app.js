@@ -108,7 +108,7 @@ const state = {
   notifCategory: "",
   pickedMapCoords: null,
   currentLang: "en",
-  currentView: "citizen",
+  currentView: "auth",
   liveSyncInFlight: false,
   liveSyncTimerId: null,
   refDataLoaded: false,
@@ -312,12 +312,17 @@ function clearSession() {
 }
 
 function switchView(viewName) {
-  state.currentView = viewName;
+  let target = viewName;
+  if (!state.user && target !== "auth" && target !== "track") {
+    target = "auth";
+    showBanner("Please sign in (or use OTP Login) first to continue.");
+  }
+  state.currentView = target;
   document.querySelectorAll(".view-section").forEach((sec) => {
-    sec.classList.toggle("hidden", sec.id !== `view-${viewName}`);
+    sec.classList.toggle("hidden", sec.id !== `view-${target}`);
   });
   document.querySelectorAll(".nav-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.view === viewName);
+    btn.classList.toggle("active", btn.dataset.view === target);
   });
 }
 
@@ -350,6 +355,8 @@ function updateRoleUI() {
   const canTransferDept =
     user && ["DISTRICT_COLLECTOR", "STATE_ADMIN", "STATE_NODAL_OFFICER", "SUPER_ADMIN"].includes(user.role);
 
+  $("nav-citizen").classList.toggle("hidden", !user);
+  $("nav-map").classList.toggle("hidden", !user);
   $("nav-operations").classList.toggle("hidden", !isOfficial);
   $("nav-analytics").classList.toggle("hidden", !isAnalyticsRole);
   $("nav-admin").classList.toggle("hidden", !isGovernanceRole);
@@ -3327,6 +3334,19 @@ async function refreshLiveData() {
 document.addEventListener("DOMContentLoaded", () => {
   wireEvents();
   updateRoleUI();
+  if (state.user) {
+    const startView = landingViewForRole(state.user.role);
+    switchView(startView);
+    if (startView === "operations") loadOpsQueue();
+    if (startView === "analytics") loadAnalytics();
+    if (startView === "admin") {
+      loadAccessProfile();
+      loadGovernanceUsers();
+      loadSlaPolicies();
+    }
+  } else {
+    switchView("auth");
+  }
   loadReferenceData();
   loadPublicTransparency();
   loadRoleCredentials();

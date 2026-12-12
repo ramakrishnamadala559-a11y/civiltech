@@ -561,10 +561,12 @@ def test_role_based_login_credentials_and_dev_presets(
     assert prod_presets.status_code == 200
     assert prod_presets.json() == []
 
-    # Frontend DOM & script checks for role-based login
+    # Frontend DOM & script checks for role-based login & login-first landing
     html = client.get("/").text
     assert "l-role" in html
     assert "dev-role-creds-box" in html
+    assert '<section id="view-auth" class="view-section"' in html
+    assert '<section id="view-citizen" class="view-section hidden"' in html
     js = client.get("/static/app.js").text
     assert "loadRoleCredentials" in js
     assert "fillLoginForRole" in js

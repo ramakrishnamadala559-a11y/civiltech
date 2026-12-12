@@ -21,13 +21,13 @@
       </div>
 
       <nav class="top-nav" aria-label="Primary navigation">
-        <button type="button" class="nav-btn active" data-view="citizen" id="nav-citizen" data-i18n="navCitizen">Citizen Portal</button>
-        <button type="button" class="nav-btn" data-view="map" id="nav-map" data-i18n="navMap">GIS Smart Map</button>
+        <button type="button" class="nav-btn hidden" data-view="citizen" id="nav-citizen" data-i18n="navCitizen">Citizen Portal</button>
+        <button type="button" class="nav-btn hidden" data-view="map" id="nav-map" data-i18n="navMap">GIS Smart Map</button>
         <button type="button" class="nav-btn" data-view="track" id="nav-track" data-i18n="navTrack">Track Grievance</button>
         <button type="button" class="nav-btn hidden" data-view="operations" id="nav-operations" data-i18n="navOps">Officer &amp; Dept Queue</button>
         <button type="button" class="nav-btn hidden" data-view="analytics" id="nav-analytics" data-i18n="navAnalytics">District &amp; State Analytics</button>
         <button type="button" class="nav-btn hidden" data-view="admin" id="nav-admin" data-i18n="navAdmin">Admin, GIS &amp; Audit</button>
-        <button type="button" class="nav-btn" data-view="auth" id="nav-auth" data-i18n="navAuth">Sign In / Security</button>
+        <button type="button" class="nav-btn active" data-view="auth" id="nav-auth" data-i18n="navAuth">Sign In / Security</button>
         <select id="lang-select" aria-label="Language selector" class="lang-select">
           <option value="en">English</option>
           <option value="te">తెలుగు</option>
@@ -51,9 +51,10 @@
       </div>
     </div>
 
+    <div id="public-transparency-bar" class="kpi-grid bottom-gap" aria-label="Statewide Grievance Transparency Summary"></div>
+
     <!-- VIEW 1: CITIZEN PORTAL -->
-    <section id="view-citizen" class="view-section" aria-labelledby="heading-citizen">
-      <div id="public-transparency-bar" class="kpi-grid bottom-gap" aria-label="Statewide Grievance Transparency Summary"></div>
+    <section id="view-citizen" class="view-section hidden" aria-labelledby="heading-citizen">
       <div class="grid-2">
         <article class="card">
           <div id="ai-assist-panel" class="assist-card bottom-gap">
@@ -776,7 +777,7 @@
     </section>
 
     <!-- VIEW 6: AUTH & ACCOUNT SECURITY -->
-    <section id="view-auth" class="view-section hidden" aria-labelledby="heading-auth">
+    <section id="view-auth" class="view-section" aria-labelledby="heading-auth">
       <div class="grid-2">
         <article class="card">
           <h2 id="heading-auth" data-i18n="authHeading">Sign In</h2>
