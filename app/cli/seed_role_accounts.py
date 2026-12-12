@@ -211,21 +211,33 @@ def seed_role_accounts(
     return results
 
 
+_DEV_CRED_VERIFY_CACHE: dict[tuple[str, str, str], bool] = {}
+
+
 def get_dev_role_directory(db: Session) -> list[dict[str, str | None]]:
     """Return role login presets ONLY in development mode for accounts matching dev credentials."""
     settings = get_settings()
     if settings.app_env != "development":
         return []
 
+    target_emails = [str(spec["email"]).lower() for spec in ROLE_ACCOUNT_SPECS]
+    users_by_email = {
+        u.email.lower(): u
+        for u in db.execute(select(User).where(User.email.in_(target_emails))).scalars().all()
+    }
+
     out: list[dict[str, str | None]] = []
     for spec in ROLE_ACCOUNT_SPECS:
-        user = db.execute(
-            select(User).where(User.email == str(spec["email"]).lower())
-        ).scalar_one_or_none()
+        user = users_by_email.get(str(spec["email"]).lower())
         if not user or not user.is_active or user.mfa_enabled:
             continue
         derived = derive_dev_role_credential(settings, spec["role"])
-        if not verify_password(derived, user.password_hash):
+        cache_key = (user.email.lower(), user.password_hash, derived)
+        verified = _DEV_CRED_VERIFY_CACHE.get(cache_key)
+        if verified is None:
+            verified = verify_password(derived, user.password_hash)
+            _DEV_CRED_VERIFY_CACHE[cache_key] = verified
+        if not verified:
             continue
         out.append(
             {

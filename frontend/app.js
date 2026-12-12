@@ -394,12 +394,15 @@ function updateRoleUI() {
     loadSessions();
   } else {
     sessionBar.classList.add("hidden");
+    $("global-notifications-drawer")?.classList.add("hidden");
     $("session-govt-tier").textContent = "";
     $("citizen-detail-panel").classList.add("hidden");
     $("ops-detail-panel").classList.add("hidden");
     $("btn-mark-all-read").classList.add("hidden");
+    $("btn-global-mark-all-read")?.classList.add("hidden");
     clearElement($("citizen-complaints-list"));
     clearElement($("notifications-list"));
+    clearElement($("global-notif-list"));
     clearElement($("sessions-list"));
     clearElement($("govt-access-summary"));
     clearElement($("govt-users-list"));
@@ -1253,58 +1256,69 @@ async function loadCitizenComplaints() {
   }
 }
 
+function renderNotificationListInto(container, items, emptyText) {
+  if (!container) return;
+  clearElement(container);
+  if (!items.length) {
+    container.appendChild(makeEl("p", "muted small", emptyText));
+    return;
+  }
+  items.slice(0, 12).forEach((n) => {
+    const card = makeEl("div", "list-item");
+    const topRow = makeEl("div", "inline-actions");
+    const badgeCls =
+      n.urgency === "HIGH" ? "badge badge-danger" : n.urgency === "MEDIUM" ? "badge badge-warn" : "badge";
+    topRow.appendChild(makeEl("span", badgeCls, `${n.smart_category} • ${n.urgency}`));
+    topRow.appendChild(makeEl("strong", "", `${n.subject}${n.is_read ? "" : " (Unread)"}`));
+    card.appendChild(topRow);
+    card.appendChild(makeEl("div", "small top-gap", n.body));
+    if (!n.is_read) {
+      const readBtn = makeEl("button", "btn btn-secondary btn-sm top-gap", "Mark Read");
+      readBtn.type = "button";
+      readBtn.addEventListener("click", async () => {
+        try {
+          await apiFetch(`/notifications/${n.id}/read`, { method: "POST" });
+          loadNotifications();
+        } catch (err) {
+          showBanner(err.message, true);
+        }
+      });
+      card.appendChild(readBtn);
+    }
+    container.appendChild(card);
+  });
+}
+
 async function loadNotifications() {
   if (!state.user) return;
   try {
     const digest = await apiFetch("/notifications/smart-digest");
-    const container = $("notifications-list");
-    clearElement(container);
-    $("unread-notif-count").textContent = String(digest.total_unread || 0);
+    const unread = digest.total_unread || 0;
+    $("unread-notif-count").textContent = String(unread);
     $("notif-digest-summary").textContent = digest.digest_summary || "";
-    $("btn-mark-all-read").classList.toggle("hidden", (digest.total_unread || 0) === 0);
+    if ($("global-notif-summary")) {
+      $("global-notif-summary").textContent = digest.digest_summary || "All notifications up to date.";
+    }
+    $("btn-mark-all-read").classList.toggle("hidden", unread === 0);
+    $("btn-global-mark-all-read")?.classList.toggle("hidden", unread === 0);
     $("btn-clear-cat-notif").classList.toggle(
       "hidden",
       !state.notifCategory || (digest.unread_by_category?.[state.notifCategory] || 0) === 0
     );
 
-    const items = (digest.items || []).filter(
+    const allItems = digest.items || [];
+    const filteredItems = allItems.filter(
       (i) => !state.notifCategory || i.smart_category === state.notifCategory
     );
-    if (!items.length) {
-      container.appendChild(makeEl("p", "muted small", "No notifications in this category."));
-      return;
-    }
-    items.slice(0, 12).forEach((n) => {
-      const card = makeEl("div", "list-item");
-      const topRow = makeEl("div", "inline-actions");
-      const badgeCls =
-        n.urgency === "HIGH" ? "badge badge-danger" : n.urgency === "MEDIUM" ? "badge badge-warn" : "badge";
-      topRow.appendChild(makeEl("span", badgeCls, `${n.smart_category} • ${n.urgency}`));
-      topRow.appendChild(makeEl("strong", "", `${n.subject}${n.is_read ? "" : " (Unread)"}`));
-      card.appendChild(topRow);
-      card.appendChild(makeEl("div", "small top-gap", n.body));
-      if (!n.is_read) {
-        const readBtn = makeEl("button", "btn btn-secondary btn-sm top-gap", "Mark Read");
-        readBtn.type = "button";
-        readBtn.addEventListener("click", async () => {
-          try {
-            await apiFetch(`/notifications/${n.id}/read`, { method: "POST" });
-            loadNotifications();
-          } catch (err) {
-            showBanner(err.message, true);
-          }
-        });
-        card.appendChild(readBtn);
-      }
-      container.appendChild(card);
-    });
+    renderNotificationListInto($("notifications-list"), filteredItems, "No notifications in this category.");
+    renderNotificationListInto($("global-notif-list"), allItems, "No notifications yet.");
   } catch (err) {
-    const container = $("notifications-list");
-    if (container && !container.children.length) {
-      container.appendChild(
-        makeEl("p", "muted small", `Unable to load notifications: ${err.message}`)
-      );
-    }
+    const msg = `Unable to load notifications: ${err.message}`;
+    [$("notifications-list"), $("global-notif-list")].forEach((container) => {
+      if (container && !container.children.length) {
+        container.appendChild(makeEl("p", "muted small", msg));
+      }
+    });
   }
 }
 
@@ -2119,7 +2133,7 @@ function wireEvents() {
   if ($("hero-btn-track")) {
     $("hero-btn-track").addEventListener("click", () => {
       switchView("track");
-      if ($("t-number")) $("t-number").focus();
+      if ($("t-otp-number")) $("t-otp-number").focus();
     });
   }
 
@@ -2205,18 +2219,30 @@ function wireEvents() {
       showBanner("Browser Speech Recognition not supported; please type your query.", true);
       return;
     }
-    const rec = new SpeechRec();
-    rec.lang = state.currentLang === "te" ? "te-IN" : "en-IN";
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
-    showBanner("Listening... please speak your grievance or question.");
-    rec.onresult = (ev) => {
-      const spokenText = ev.results[0][0].transcript;
-      $("ai-assist-input").value = spokenText;
-      runAiAssist(spokenText);
-    };
-    rec.onerror = (ev) => showBanner(`Voice capture error: ${ev.error}`, true);
-    rec.start();
+    try {
+      const rec = new SpeechRec();
+      rec.lang = state.currentLang === "te" ? "te-IN" : "en-IN";
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      showBanner("Listening... please speak your grievance or question.");
+      rec.onresult = (ev) => {
+        const spokenText = ev.results[0][0].transcript;
+        $("ai-assist-input").value = spokenText;
+        runAiAssist(spokenText);
+      };
+      rec.onerror = (ev) => {
+        const reasonMap = {
+          "not-allowed": "Microphone permission denied or blocked in this browser. Allow mic access or type your query.",
+          "service-not-allowed": "Speech service is not permitted in this browser. Please type your query.",
+          "audio-capture": "No microphone device detected. Please type your query.",
+          "no-speech": "No speech detected. Please speak clearly or type your query.",
+        };
+        showBanner(reasonMap[ev.error] || `Voice capture error: ${ev.error || "unavailable"}`, true);
+      };
+      rec.start();
+    } catch (err) {
+      showBanner(`Unable to start voice capture: ${err.message || "please type your query"}`, true);
+    }
   });
 
   $("btn-ai-assist").addEventListener("click", () => runAiAssist());
@@ -2327,16 +2353,26 @@ function wireEvents() {
 
   $("btn-detect-gps").addEventListener("click", () => {
     if (!navigator.geolocation) {
-      showBanner("Geolocation not supported by browser", true);
+      showBanner("Geolocation not supported by browser; use GIS Smart Map or Select Jurisdiction Manually.", true);
       return;
     }
+    showBanner("Detecting device GPS location...");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         $("c-lat").value = pos.coords.latitude.toFixed(6);
         $("c-lon").value = pos.coords.longitude.toFixed(6);
         showBanner("GPS coordinates captured.");
       },
-      (err) => showBanner(`GPS error: ${err.message}`, true)
+      (err) => {
+        const codeReasons = {
+          1: "Location permission denied by browser.",
+          2: "Device GPS position is unavailable.",
+          3: "Location request timed out.",
+        };
+        const detail = (err && err.message) || codeReasons[err?.code] || "Location access blocked or unavailable.";
+        showBanner(`${detail} You can pick coordinates on GIS Smart Map or Select Jurisdiction Manually below.`, true);
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
     );
   });
 
@@ -2571,15 +2607,26 @@ function wireEvents() {
     }
   });
 
-  $("btn-refresh-notifications").addEventListener("click", loadNotifications);
-  $("btn-mark-all-read").addEventListener("click", async () => {
+  $("btn-refresh-notifications").addEventListener("click", async () => {
+    await loadNotifications();
+    const drawer = $("global-notifications-drawer");
+    if (drawer) {
+      drawer.classList.toggle("hidden");
+    }
+  });
+  $("btn-close-global-notif")?.addEventListener("click", () => {
+    $("global-notifications-drawer")?.classList.add("hidden");
+  });
+  const markAllNotificationsRead = async () => {
     try {
       await apiFetch("/notifications/read-all", { method: "POST" });
-      loadNotifications();
+      await loadNotifications();
     } catch (err) {
       showBanner(err.message, true);
     }
-  });
+  };
+  $("btn-mark-all-read").addEventListener("click", markAllNotificationsRead);
+  $("btn-global-mark-all-read")?.addEventListener("click", markAllNotificationsRead);
 
   const setAlertText = (el, msg) => {
     if (!el) return;
@@ -3003,6 +3050,23 @@ function wireEvents() {
   if ($("ops-filter-mine")) {
     $("ops-filter-mine").addEventListener("change", loadOpsQueue);
   }
+  if ($("ops-filter-status")) {
+    $("ops-filter-status").addEventListener("change", loadOpsQueue);
+  }
+  if ($("ops-filter-priority")) {
+    $("ops-filter-priority").addEventListener("change", loadOpsQueue);
+  }
+  if ($("ops-filter-overdue")) {
+    $("ops-filter-overdue").addEventListener("change", loadOpsQueue);
+  }
+  if ($("ops-search-q")) {
+    let opsSearchTimer = null;
+    $("ops-search-q").addEventListener("input", () => {
+      clearTimeout(opsSearchTimer);
+      opsSearchTimer = setTimeout(loadOpsQueue, 250);
+    });
+    $("ops-search-q").addEventListener("search", loadOpsQueue);
+  }
   $("btn-load-appeals").addEventListener("click", loadAppeals);
 
   $("ops-status-form").addEventListener("submit", async (e) => {
@@ -3171,12 +3235,46 @@ function wireEvents() {
   $("btn-refresh-automation").addEventListener("click", loadAutomationStatus);
 
   $("btn-live-report-html").addEventListener("click", async () => {
+    const popup = window.open("", "_blank");
     try {
       const htmlText = await apiFetch(`/analytics/live-report?format=html${getAnalyticsJurQuery("&")}`);
       const blob = new Blob([htmlText], { type: "text/html;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
-      window.open(url, "_blank", "noopener,noreferrer");
+      if (popup && !popup.closed) {
+        popup.location.replace(url);
+      } else {
+        const dl = document.createElement("a");
+        dl.href = url;
+        dl.download = "civicpulse_ap_live_report.html";
+        dl.click();
+      }
+      const box = $("live-report-preview");
+      if (box) {
+        clearElement(box);
+        box.classList.remove("hidden");
+        box.appendChild(makeEl("strong", "", "Printable HTML Report Ready"));
+        box.appendChild(
+          makeEl(
+            "p",
+            "small muted",
+            "Download or open the formatted Andhra Pradesh live governance HTML report below."
+          )
+        );
+        const actions = makeEl("div", "inline-actions top-gap");
+        const downloadLink = makeEl("a", "btn btn-primary btn-sm", "Download HTML Report");
+        downloadLink.href = url;
+        downloadLink.download = "civicpulse_ap_live_report.html";
+        actions.appendChild(downloadLink);
+        const openLink = makeEl("a", "btn btn-secondary btn-sm", "Open in New Tab");
+        openLink.href = url;
+        openLink.target = "_blank";
+        openLink.rel = "noopener noreferrer";
+        actions.appendChild(openLink);
+        box.appendChild(actions);
+      }
+      showBanner("Live HTML Government Report generated.");
     } catch (err) {
+      if (popup && !popup.closed) popup.close();
       showBanner(err.message, true);
     }
   });

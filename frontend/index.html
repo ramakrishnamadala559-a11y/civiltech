@@ -62,6 +62,20 @@
       </div>
     </div>
 
+    <section id="global-notifications-drawer" class="card hidden bottom-gap" role="region" aria-label="Notifications Drawer">
+      <div class="card-header-row">
+        <div>
+          <h3 style="margin:0">Smart Notifications</h3>
+          <p id="global-notif-summary" class="small muted" style="margin:0.15rem 0 0"></p>
+        </div>
+        <div class="inline-actions">
+          <button type="button" id="btn-global-mark-all-read" class="btn btn-secondary btn-sm hidden">Mark All Read</button>
+          <button type="button" id="btn-close-global-notif" class="btn btn-secondary btn-sm">Close</button>
+        </div>
+      </div>
+      <div id="global-notif-list" class="list-stack"></div>
+    </section>
+
     <div id="public-transparency-bar" class="kpi-grid bottom-gap" aria-label="Statewide Grievance Transparency Summary"></div>
 
     <!-- VIEW 1: CITIZEN PORTAL -->

@@ -521,6 +521,12 @@ body.is-authenticated #auth-landing-hero {
   border-radius: 20px;
 }
 
+body.is-authenticated .auth-portal-card {
+  max-width: 740px;
+  width: 100%;
+  margin: 0 auto;
+}
+
 .auth-portal-header {
   margin-bottom: 1rem;
 }
@@ -767,21 +773,23 @@ textarea:focus {
 .data-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.9rem;
+  font-size: 0.84rem;
   background: rgba(255, 255, 255, 0.82);
 }
 
 .data-table th,
 .data-table td {
   border-bottom: 1px solid var(--border);
-  padding: 0.68rem 0.78rem;
+  padding: 0.52rem 0.55rem;
   text-align: left;
+  vertical-align: middle;
 }
 
 .data-table th {
   background: #eef3f9;
   color: var(--navy);
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .data-table tr:hover td {
@@ -947,8 +955,10 @@ textarea:focus {
   cursor: crosshair;
 }
 
-.notif-cat-btn.active {
+.notif-cat-btn.active,
+.notif-cat-btn.active:hover:not(:disabled) {
   background: var(--navy);
+  border-color: var(--navy);
   color: #fff;
 }
 
