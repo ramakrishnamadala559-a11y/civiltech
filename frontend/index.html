@@ -856,18 +856,15 @@
               <label for="l-role">Account Role (Optional)
                 <select id="l-role">
                   <option value="">-- Auto-detect from email --</option>
-                  <option value="CITIZEN">Citizen (Submit &amp; Track)</option>
-                  <option value="GOVERNMENT_OFFICIAL">Government Official (Assigned Complaints)</option>
-                  <option value="SECRETARIAT_OFFICER">Secretariat Officer (Ward / Village)</option>
-                  <option value="DEPARTMENT_OFFICER">Department Officer (Mandal / ULB)</option>
-                  <option value="DEPARTMENT_HEAD">Department Head (District)</option>
-                  <option value="DISTRICT_COLLECTOR">District Collector</option>
-                  <option value="STATE_ADMIN">State Admin (Statewide Monitoring)</option>
-                  <option value="STATE_NODAL_OFFICER">State Nodal Officer</option>
-                  <option value="AUDITOR">Auditor</option>
-                  <option value="SUPER_ADMIN">Super Admin (Full Platform)</option>
+                  <option value="CITIZEN">Citizen — Submit and track complaints</option>
+                  <option value="GOVERNMENT_OFFICIAL">Government Official — View and manage assigned complaints</option>
+                  <option value="DEPARTMENT_HEAD">Department Head — Monitor department complaints</option>
+                  <option value="DISTRICT_COLLECTOR">District Collector — Monitor district-wide complaints</option>
+                  <option value="STATE_ADMIN">State Admin — Monitor state-wide complaints</option>
+                  <option value="SUPER_ADMIN">Super Admin — Manage the entire platform</option>
                 </select>
               </label>
+              <p class="small muted" style="margin:-0.25rem 0 0">Administrators assign access according to their jurisdiction.</p>
               <label for="l-email">Email *
                 <input id="l-email" type="email" required autocomplete="username" placeholder="name@ap.gov.in or citizen@example.com" />
               </label>

@@ -2094,7 +2094,17 @@ async function loadRoleCredentials() {
       return;
     }
     if (parentDetails) parentDetails.classList.remove("hidden");
-    state.devRoleCreds.forEach((c) => {
+    const allowedPresetRoles = new Set([
+      "CITIZEN",
+      "GOVERNMENT_OFFICIAL",
+      "DEPARTMENT_HEAD",
+      "DISTRICT_COLLECTOR",
+      "STATE_ADMIN",
+      "SUPER_ADMIN",
+    ]);
+    const presetCreds = state.devRoleCreds.filter((c) => allowedPresetRoles.has(c.role));
+    const displayCreds = presetCreds.length ? presetCreds : state.devRoleCreds;
+    displayCreds.forEach((c) => {
       const btn = makeEl("button", "btn btn-secondary btn-sm", c.label || c.role);
       btn.type = "button";
       btn.addEventListener("click", () => {
