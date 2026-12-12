@@ -572,14 +572,32 @@ function populateAdminJurisdictionDropdown() {
   const def = makeEl("option", "", "-- Default / Inherit Admin Scope --");
   def.value = "";
   selectEl.appendChild(def);
-  filtered
-    .slice()
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .forEach((j) => {
+
+  const groups = [
+    ["State Level", (j) => j.level === "STATE"],
+    ["Andhra Pradesh Districts", (j) => j.level === "DISTRICT"],
+    ["Municipal Corporations", (j) => j.level === "MUNICIPAL_CORPORATION"],
+    ["Municipalities", (j) => ["MUNICIPALITY", "ULB"].includes(j.level)],
+    ["Mandals", (j) => j.level === "MANDAL"],
+    ["Gram Panchayats", (j) => j.level === "GRAM_PANCHAYAT"],
+    ["Ward / Village Secretariats", (j) => j.level === "WARD_SECRETARIAT"],
+  ];
+
+  groups.forEach(([label, pred]) => {
+    const items = filtered
+      .filter(pred)
+      .slice()
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (!items.length) return;
+    const grp = makeEl("optgroup", "");
+    grp.label = `${label} (${items.length})`;
+    items.forEach((j) => {
       const opt = makeEl("option", "", `${j.name} [${j.level}]`);
       opt.value = j.id;
-      selectEl.appendChild(opt);
+      grp.appendChild(opt);
     });
+    selectEl.appendChild(grp);
+  });
 }
 
 async function loadGovernanceUsers() {
