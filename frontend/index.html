@@ -672,18 +672,39 @@
 
     <!-- VIEW 5: ADMIN, GOVT HIERARCHY, GIS & AUDIT -->
     <section id="view-admin" class="view-section hidden" aria-labelledby="heading-admin">
+      <div class="ambient-hero" style="margin-bottom:1.1rem;padding:1.1rem 1.35rem;">
+        <div>
+          <span class="hero-pill">Platform Administration</span>
+          <h2 class="hero-title" style="margin:0.25rem 0 0.2rem;">Super Admin Control Center</h2>
+          <p class="hero-subtitle" style="margin:0;">Assign jurisdiction access, add officials, manage SLA deadlines, and verify audit logs.</p>
+        </div>
+      </div>
+
       <div class="grid-2">
         <article id="govt-access-card" class="card">
-          <h2>Government Level &amp; Access Scope</h2>
+          <h2>My Access &amp; Jurisdiction Scope</h2>
+          <p class="muted small">Your current role, administrative tier, and MFA security status.</p>
           <div id="govt-access-summary" class="list-stack"></div>
         </article>
 
         <article id="govt-users-card" class="card">
           <div class="card-header-row">
-            <h2>Government Hierarchy &amp; Officers</h2>
+            <h2>Officers &amp; Jurisdiction Access</h2>
             <button type="button" id="btn-load-users" class="btn btn-secondary btn-sm">Refresh Officers</button>
           </div>
-          <div id="govt-users-list" class="list-stack"></div>
+          <div class="grid-2-compact" style="margin-bottom:0.65rem;">
+            <input id="admin-user-search" type="search" placeholder="Search name or email..." aria-label="Search officers" />
+            <select id="admin-user-role-filter" aria-label="Filter officers by role">
+              <option value="">All Roles</option>
+              <option value="GOVERNMENT_OFFICIAL">Government Official</option>
+              <option value="DEPARTMENT_HEAD">Department Head</option>
+              <option value="DISTRICT_COLLECTOR">District Collector</option>
+              <option value="STATE_ADMIN">State Admin</option>
+              <option value="SUPER_ADMIN">Super Admin</option>
+              <option value="CITIZEN">Citizen</option>
+            </select>
+          </div>
+          <div id="govt-users-list" class="list-stack admin-scroll-list"></div>
           <form id="create-officer-form" class="stack-form top-gap hidden">
             <h3>Add New Official &amp; Assign Jurisdiction</h3>
             <div class="grid-2-compact">
@@ -741,7 +762,7 @@
             <h2>SLA Policies</h2>
             <button type="button" id="btn-load-sla-policies" class="btn btn-secondary btn-sm">Refresh Policies</button>
           </div>
-          <div id="sla-policies-list" class="list-stack"></div>
+          <div id="sla-policies-list" class="list-stack admin-scroll-list"></div>
           <form id="create-sla-form" class="stack-form top-gap hidden">
             <h3>Create SLA Policy</h3>
             <label for="sla-name">Policy Name *
@@ -774,7 +795,7 @@
             <button type="button" id="btn-verify-audit" class="btn btn-primary btn-sm">Verify Hash Chain</button>
           </div>
           <p id="audit-verify-result" class="muted top-gap" aria-live="polite"></p>
-          <div id="audit-logs-list" class="list-stack top-gap"></div>
+          <div id="audit-logs-list" class="list-stack admin-scroll-list top-gap"></div>
         </article>
       </div>
 
@@ -782,7 +803,7 @@
         <div class="grid-2">
           <div>
             <h2>AP Administrative Jurisdictions</h2>
-            <div id="jurisdictions-directory" class="list-stack"></div>
+            <div id="jurisdictions-directory" class="list-stack admin-scroll-list"></div>
           </div>
           <form id="gis-import-form" class="stack-form hidden">
             <h2>GIS Boundary Import</h2>

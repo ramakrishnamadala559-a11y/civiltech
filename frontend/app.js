@@ -600,103 +600,145 @@ function populateAdminJurisdictionDropdown() {
   });
 }
 
+function renderGovernanceUsers() {
+  const box = $("govt-users-list");
+  if (!box) return;
+  clearElement(box);
+  const allUsers = state.adminUsers || [];
+  const q = ($("admin-user-search")?.value || "").trim().toLowerCase();
+  const roleFilter = $("admin-user-role-filter")?.value || "";
+  const users = allUsers.filter((u) => {
+    if (roleFilter && u.role !== roleFilter) return false;
+    if (q && !`${u.full_name} ${u.email}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  if (!users.length) {
+    box.appendChild(makeEl("p", "muted small", "No matching officers found."));
+    return;
+  }
+
+  const manageableRoles = (state.accessProfile && state.accessProfile.manageable_roles) || [];
+  const manageableSet = new Set(manageableRoles);
+  const cleanRoleOrder = [
+    "CITIZEN",
+    "GOVERNMENT_OFFICIAL",
+    "DEPARTMENT_HEAD",
+    "DISTRICT_COLLECTOR",
+    "STATE_ADMIN",
+    "SUPER_ADMIN",
+  ];
+  const roleLabels = {
+    CITIZEN: "Citizen",
+    GOVERNMENT_OFFICIAL: "Government Official",
+    DEPARTMENT_HEAD: "Department Head",
+    DISTRICT_COLLECTOR: "District Collector",
+    STATE_ADMIN: "State Admin",
+    SUPER_ADMIN: "Super Admin",
+    SECRETARIAT_OFFICER: "Secretariat Officer",
+    DEPARTMENT_OFFICER: "Department Officer",
+    STATE_NODAL_OFFICER: "State Nodal Officer",
+    AUDITOR: "Auditor",
+  };
+  const scopedJurs = getAdminScopedJurisdictions()
+    .slice()
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  users.slice(0, 30).forEach((u) => {
+    const item = makeEl("div", "list-item");
+    const jurObj = u.jurisdiction_id ? state.jurMap.get(u.jurisdiction_id) : null;
+    const jurLabel = jurObj ? `${jurObj.name} [${jurObj.level}]` : "Statewide / Unassigned";
+    item.appendChild(
+      makeEl(
+        "strong",
+        "",
+        `${u.full_name} — ${roleLabels[u.role] || u.role}${u.is_active ? "" : " [INACTIVE]"}`
+      )
+    );
+    item.appendChild(
+      makeEl(
+        "div",
+        "small muted",
+        `${u.email}${u.designation ? ` • ${u.designation}` : ""} • Jurisdiction: ${jurLabel}`
+      )
+    );
+    if (hasPerm("user:manage") && manageableSet.has(u.role) && u.id !== state.user.id) {
+      const editRow = makeEl("div", "inline-actions top-gap");
+      const rSel = makeEl("select", "");
+      rSel.ariaLabel = `Role for ${u.full_name}`;
+      const displayRoles = manageableRoles.filter((r) => cleanRoleOrder.includes(r));
+      if (!displayRoles.includes(u.role) && manageableSet.has(u.role)) displayRoles.push(u.role);
+      const rolesToRender = displayRoles.length ? displayRoles : manageableRoles;
+      rolesToRender.forEach((r) => {
+        const o = makeEl("option", "", roleLabels[r] || r);
+        o.value = r;
+        rSel.appendChild(o);
+      });
+      rSel.value = u.role;
+
+      const jSel = makeEl("select", "");
+      jSel.ariaLabel = `Jurisdiction for ${u.full_name}`;
+      const jEmpty = makeEl("option", "", "-- Keep / None --");
+      jEmpty.value = "";
+      jSel.appendChild(jEmpty);
+      scopedJurs.forEach((j) => {
+        const o = makeEl("option", "", `${j.name} [${j.level}]`);
+        o.value = j.id;
+        jSel.appendChild(o);
+      });
+      if (u.jurisdiction_id) jSel.value = u.jurisdiction_id;
+
+      const saveBtn = makeEl("button", "btn btn-primary btn-sm", "Assign Access");
+      saveBtn.type = "button";
+      saveBtn.addEventListener("click", async () => {
+        try {
+          const body = { role: rSel.value };
+          if (jSel.value) body.jurisdiction_id = jSel.value;
+          await apiFetch(`/users/${u.id}`, {
+            method: "PATCH",
+            body: JSON.stringify(body),
+          });
+          showBanner(`Updated jurisdiction & role access for ${u.full_name}.`);
+          loadGovernanceUsers();
+        } catch (err) {
+          showBanner(err.message, true);
+        }
+      });
+
+      const btn = makeEl(
+        "button",
+        `btn btn-sm ${u.is_active ? "btn-danger" : "btn-secondary"}`,
+        u.is_active ? "Deactivate" : "Reactivate"
+      );
+      btn.type = "button";
+      btn.addEventListener("click", async () => {
+        try {
+          await apiFetch(`/users/${u.id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ is_active: !u.is_active }),
+          });
+          showBanner(`Updated account status for ${u.full_name}.`);
+          loadGovernanceUsers();
+        } catch (err) {
+          showBanner(err.message, true);
+        }
+      });
+
+      editRow.appendChild(rSel);
+      editRow.appendChild(jSel);
+      editRow.appendChild(saveBtn);
+      editRow.appendChild(btn);
+      item.appendChild(editRow);
+    }
+    box.appendChild(item);
+  });
+}
+
 async function loadGovernanceUsers() {
   if (!state.user || !hasPerm("user:read_scoped")) return;
   try {
-    const users = await apiFetch("/users");
-    const box = $("govt-users-list");
-    clearElement(box);
-    if (!users.length) {
-      box.appendChild(makeEl("p", "muted small", "No officers found in your government scope."));
-      return;
-    }
-    const manageableRoles = (state.accessProfile && state.accessProfile.manageable_roles) || [];
-    const manageableSet = new Set(manageableRoles);
-    const scopedJurs = getAdminScopedJurisdictions()
-      .slice()
-      .sort((a, b) => a.name.localeCompare(b.name));
-
-    users.slice(0, 30).forEach((u) => {
-      const item = makeEl("div", "list-item");
-      const jurObj = u.jurisdiction_id ? state.jurMap.get(u.jurisdiction_id) : null;
-      const jurLabel = jurObj ? `${jurObj.name} [${jurObj.level}]` : "Statewide / Unassigned";
-      item.appendChild(
-        makeEl("strong", "", `${u.full_name} — ${u.role}${u.is_active ? "" : " [INACTIVE]"}`)
-      );
-      item.appendChild(
-        makeEl(
-          "div",
-          "small muted",
-          `${u.email}${u.designation ? ` • ${u.designation}` : ""} • Jurisdiction: ${jurLabel}`
-        )
-      );
-      if (hasPerm("user:manage") && manageableSet.has(u.role) && u.id !== state.user.id) {
-        const editRow = makeEl("div", "inline-actions top-gap");
-        const rSel = makeEl("select", "");
-        rSel.ariaLabel = `Role for ${u.full_name}`;
-        manageableRoles.forEach((r) => {
-          const o = makeEl("option", "", r);
-          o.value = r;
-          rSel.appendChild(o);
-        });
-        rSel.value = u.role;
-
-        const jSel = makeEl("select", "");
-        jSel.ariaLabel = `Jurisdiction for ${u.full_name}`;
-        const jEmpty = makeEl("option", "", "-- Keep / None --");
-        jEmpty.value = "";
-        jSel.appendChild(jEmpty);
-        scopedJurs.forEach((j) => {
-          const o = makeEl("option", "", `${j.name} [${j.level}]`);
-          o.value = j.id;
-          jSel.appendChild(o);
-        });
-        if (u.jurisdiction_id) jSel.value = u.jurisdiction_id;
-
-        const saveBtn = makeEl("button", "btn btn-primary btn-sm", "Assign Access");
-        saveBtn.type = "button";
-        saveBtn.addEventListener("click", async () => {
-          try {
-            const body = { role: rSel.value };
-            if (jSel.value) body.jurisdiction_id = jSel.value;
-            await apiFetch(`/users/${u.id}`, {
-              method: "PATCH",
-              body: JSON.stringify(body),
-            });
-            showBanner(`Updated jurisdiction & role access for ${u.full_name}.`);
-            loadGovernanceUsers();
-          } catch (err) {
-            showBanner(err.message, true);
-          }
-        });
-
-        const btn = makeEl(
-          "button",
-          `btn btn-sm ${u.is_active ? "btn-danger" : "btn-secondary"}`,
-          u.is_active ? "Deactivate" : "Reactivate"
-        );
-        btn.type = "button";
-        btn.addEventListener("click", async () => {
-          try {
-            await apiFetch(`/users/${u.id}`, {
-              method: "PATCH",
-              body: JSON.stringify({ is_active: !u.is_active }),
-            });
-            showBanner(`Updated account status for ${u.full_name}.`);
-            loadGovernanceUsers();
-          } catch (err) {
-            showBanner(err.message, true);
-          }
-        });
-
-        editRow.appendChild(rSel);
-        editRow.appendChild(jSel);
-        editRow.appendChild(saveBtn);
-        editRow.appendChild(btn);
-        item.appendChild(editRow);
-      }
-      box.appendChild(item);
-    });
+    state.adminUsers = await apiFetch("/users");
+    renderGovernanceUsers();
   } catch (err) {
     showBanner(err.message, true);
   }
@@ -2210,6 +2252,7 @@ function wireEvents() {
         loadAccessProfile();
         loadGovernanceUsers();
         loadSlaPolicies();
+        if (hasPerm("audit:read") && $("btn-load-audit")) $("btn-load-audit").click();
       }
     });
   });
@@ -3241,6 +3284,8 @@ function wireEvents() {
   });
 
   $("btn-load-users").addEventListener("click", loadGovernanceUsers);
+  if ($("admin-user-search")) $("admin-user-search").addEventListener("input", renderGovernanceUsers);
+  if ($("admin-user-role-filter")) $("admin-user-role-filter").addEventListener("change", renderGovernanceUsers);
   if ($("uo-jur-level")) {
     $("uo-jur-level").addEventListener("change", populateAdminJurisdictionDropdown);
   }

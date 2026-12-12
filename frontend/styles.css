@@ -752,6 +752,12 @@ textarea:focus {
   gap: 0.65rem;
 }
 
+.admin-scroll-list {
+  max-height: 340px;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
 .list-item {
   border: 1px solid var(--border);
   border-radius: 12px;
