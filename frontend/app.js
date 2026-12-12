@@ -387,7 +387,12 @@ function updateRoleUI() {
 
   if (user) {
     sessionBar.classList.remove("hidden");
-    $("session-user-info").textContent = `Signed in as ${user.full_name} (${user.role})`;
+    const roleLabel =
+      user.role === "CITIZEN" ? "Citizen" :
+      ["SECRETARIAT_OFFICER", "DEPARTMENT_OFFICER"].includes(user.role) ? "Local Officer" :
+      ["DEPARTMENT_HEAD", "DISTRICT_COLLECTOR", "STATE_ADMIN", "STATE_NODAL_OFFICER"].includes(user.role) ? "Supervisor" :
+      ["AUDITOR", "SUPER_ADMIN"].includes(user.role) ? "Admin" : user.role;
+    $("session-user-info").textContent = `Signed in as ${user.full_name} (${roleLabel})`;
     loadAccessProfile();
     loadCitizenComplaints();
     loadNotifications();
@@ -2368,6 +2373,40 @@ function wireEvents() {
     }
   });
 
+  function updateMapLink(lat, lon) {
+    const mapLink = $("btn-open-map");
+    if (!mapLink) return;
+    if (lat && lon) {
+      mapLink.href = `https://www.google.com/maps?q=${encodeURIComponent(lat)},${encodeURIComponent(lon)}`;
+      mapLink.classList.remove("hidden");
+    } else {
+      mapLink.href = "#";
+      mapLink.classList.add("hidden");
+    }
+  }
+
+  async function lookupGisFromCoordinates(lat, lon) {
+    if (!lat || !lon) {
+      showBanner("Enter latitude and longitude first", true);
+      return;
+    }
+    updateMapLink(lat, lon);
+    try {
+      const res = await apiFetch(`/gis/lookup?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`);
+      $("gis-preview-result").textContent = res.matched
+        ? `Matched (${res.method}): ${res.jurisdiction.name} [${res.jurisdiction.level}]`
+        : "No matching boundary polygon found for those coordinates.";
+      if (res.matched && res.jurisdiction && $("c-jurisdiction")) {
+        $("c-jurisdiction").value = res.jurisdiction.id;
+      }
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  }
+
+  $("c-lat").addEventListener("input", () => updateMapLink($("c-lat").value, $("c-lon").value));
+  $("c-lon").addEventListener("input", () => updateMapLink($("c-lat").value, $("c-lon").value));
+
   $("btn-detect-gps").addEventListener("click", () => {
     if (!navigator.geolocation) {
       showBanner("Geolocation not supported by browser; use GIS Smart Map or Select Jurisdiction Manually.", true);
@@ -2376,9 +2415,12 @@ function wireEvents() {
     showBanner("Detecting device GPS location...");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        $("c-lat").value = pos.coords.latitude.toFixed(6);
-        $("c-lon").value = pos.coords.longitude.toFixed(6);
+        const lat = pos.coords.latitude.toFixed(6);
+        const lon = pos.coords.longitude.toFixed(6);
+        $("c-lat").value = lat;
+        $("c-lon").value = lon;
         showBanner("GPS coordinates captured.");
+        lookupGisFromCoordinates(lat, lon);
       },
       (err) => {
         const codeReasons = {
@@ -2393,21 +2435,8 @@ function wireEvents() {
     );
   });
 
-  $("btn-gis-preview").addEventListener("click", async () => {
-    const lat = $("c-lat").value;
-    const lon = $("c-lon").value;
-    if (!lat || !lon) {
-      showBanner("Enter latitude and longitude first", true);
-      return;
-    }
-    try {
-      const res = await apiFetch(`/gis/lookup?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`);
-      $("gis-preview-result").textContent = res.matched
-        ? `Matched (${res.method}): ${res.jurisdiction.name} [${res.jurisdiction.level}]`
-        : "No matching boundary polygon found for those coordinates.";
-    } catch (err) {
-      showBanner(err.message, true);
-    }
+  $("btn-gis-preview").addEventListener("click", () => {
+    lookupGisFromCoordinates($("c-lat").value, $("c-lon").value);
   });
 
   const imgInput = $("c-images");
