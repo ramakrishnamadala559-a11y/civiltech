@@ -498,26 +498,23 @@
             </form>
 
             <form id="ops-assign-form" class="stack-form top-gap hidden">
-              <label for="ops-assign-role">1. Select Staff Role
+              <label for="ops-assign-role">1. Filter by Role (Optional)
                 <select id="ops-assign-role">
                   <option value="">All Staff Roles</option>
-                  <option value="GOVERNMENT_OFFICIAL">Government Official (Assigned Complaints)</option>
-                  <option value="SECRETARIAT_OFFICER">Secretariat Officer (Ward / Village)</option>
-                  <option value="DEPARTMENT_OFFICER">Department Officer (Mandal / ULB)</option>
-                  <option value="DEPARTMENT_HEAD">Department Head (District)</option>
-                  <option value="DISTRICT_COLLECTOR">District Collector</option>
-                  <option value="STATE_ADMIN">State Admin (Statewide)</option>
-                  <option value="STATE_NODAL_OFFICER">State Nodal Officer</option>
-                  <option value="SUPER_ADMIN">Super Admin</option>
+                  <option value="GOVERNMENT_OFFICIAL">Government Official — Assigned Complaints</option>
+                  <option value="DEPARTMENT_HEAD">Department Head — Department Complaints</option>
+                  <option value="DISTRICT_COLLECTOR">District Collector — District-Wide</option>
+                  <option value="STATE_ADMIN">State Admin — State-Wide</option>
+                  <option value="SUPER_ADMIN">Super Admin — Full Platform</option>
                 </select>
               </label>
-              <label for="ops-assign-officer">2. Select Staff Member
+              <label for="ops-assign-officer">2. Select Officer *
                 <select id="ops-assign-officer" required></select>
               </label>
-              <label for="ops-assign-reason">Assignment Reason
-                <input id="ops-assign-reason" type="text" minlength="3" required placeholder="Workload / role-based routing" />
+              <label for="ops-assign-reason">3. Assignment Note
+                <input id="ops-assign-reason" type="text" minlength="3" required value="Assigned by Admin" placeholder="Reason for assignment" />
               </label>
-              <button type="submit" class="btn btn-secondary btn-sm">Assign Selected Staff</button>
+              <button type="submit" class="btn btn-primary btn-sm">Assign Officer</button>
             </form>
 
             <form id="ops-transfer-form" class="stack-form top-gap hidden">
@@ -688,41 +685,52 @@
           </div>
           <div id="govt-users-list" class="list-stack"></div>
           <form id="create-officer-form" class="stack-form top-gap hidden">
-            <h3>Provision Official &amp; Assign Jurisdiction Access</h3>
-            <label for="uo-name">Full Name *
-              <input id="uo-name" type="text" required minlength="2" />
-            </label>
-            <label for="uo-email">Official Email *
-              <input id="uo-email" type="email" required />
-            </label>
-            <label for="uo-phone">Phone (optional)
-              <input id="uo-phone" type="tel" pattern="^\+?[0-9]{10,15}$" placeholder="+919800001111" />
-            </label>
-            <label for="uo-role">Target Role &amp; Permission Level *
-              <select id="uo-role" required></select>
-            </label>
-            <label for="uo-dept">Department (for Dept Roles)
-              <select id="uo-dept"></select>
-            </label>
-            <label for="uo-jur-level">Jurisdiction Type (District / Corp / Municipality / Panchayat)
-              <select id="uo-jur-level">
-                <option value="ALL">All Scoped Jurisdictions</option>
-                <option value="DISTRICT">District Administration</option>
-                <option value="MUNICIPAL_CORPORATION">Municipal Corporation</option>
-                <option value="MUNICIPALITY">Municipality</option>
-                <option value="GRAM_PANCHAYAT">Gram Panchayat</option>
-                <option value="MANDAL">Mandal Parishad</option>
-                <option value="WARD_SECRETARIAT">Ward / Village Secretariat</option>
-                <option value="STATE">State Level</option>
-              </select>
-            </label>
-            <label for="uo-jur">Assign Specific Jurisdiction
+            <h3>Add New Official &amp; Assign Jurisdiction</h3>
+            <div class="grid-2-compact">
+              <label for="uo-name">Full Name *
+                <input id="uo-name" type="text" required minlength="2" placeholder="Officer full name" />
+              </label>
+              <label for="uo-email">Official Email *
+                <input id="uo-email" type="email" required placeholder="officer@ap.gov.in" />
+              </label>
+            </div>
+            <div class="grid-2-compact">
+              <label for="uo-phone">Phone (optional)
+                <input id="uo-phone" type="tel" pattern="^\+?[0-9]{10,15}$" placeholder="+919800001111" />
+              </label>
+              <label for="uo-role">Role *
+                <select id="uo-role" required></select>
+              </label>
+            </div>
+            <div class="grid-2-compact">
+              <label for="uo-dept">Department (optional)
+                <select id="uo-dept"></select>
+              </label>
+              <label for="uo-jur-level">Area Type
+                <select id="uo-jur-level">
+                  <option value="ALL">All Jurisdictions</option>
+                  <option value="STATE">State Level</option>
+                  <option value="DISTRICT">District</option>
+                  <option value="MUNICIPAL_CORPORATION">Municipal Corporation</option>
+                  <option value="MUNICIPALITY">Municipality</option>
+                  <option value="MANDAL">Mandal</option>
+                  <option value="GRAM_PANCHAYAT">Gram Panchayat</option>
+                  <option value="WARD_SECRETARIAT">Ward Secretariat</option>
+                </select>
+              </label>
+            </div>
+            <label for="uo-jur">Assigned Jurisdiction
               <select id="uo-jur"></select>
             </label>
-            <label for="uo-password">Initial Strong Password (min 12 chars) *
-              <input id="uo-password" type="password" required minlength="12" />
-            </label>
-            <button type="submit" class="btn btn-primary btn-sm">Create Official Account</button>
+            <div class="grid-2-compact">
+              <label for="uo-password">Initial Password (min 12 chars) *
+                <input id="uo-password" type="password" required minlength="12" placeholder="Min 12 chars (Aa1@)" />
+              </label>
+              <div style="display:flex;align-items:flex-end;">
+                <button type="button" id="btn-gen-uo-pass" class="btn btn-secondary btn-sm">Generate Strong Password</button>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Add Official Account</button>
           </form>
         </article>
       </div>

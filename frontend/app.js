@@ -481,7 +481,16 @@ async function loadAccessProfile() {
     if (canCreateOfficers) {
       const roleSel = $("uo-role");
       clearElement(roleSel);
-      p.manageable_roles.forEach((r) => {
+      const cleanRoles = [
+        "GOVERNMENT_OFFICIAL",
+        "DEPARTMENT_HEAD",
+        "DISTRICT_COLLECTOR",
+        "STATE_ADMIN",
+        "SUPER_ADMIN",
+      ];
+      const filteredRoles = p.manageable_roles.filter((r) => cleanRoles.includes(r));
+      const rolesToShow = filteredRoles.length ? filteredRoles : p.manageable_roles;
+      rolesToShow.forEach((r) => {
         const opt = makeEl("option", "", roleDescriptions[r] || r);
         opt.value = r;
         roleSel.appendChild(opt);
@@ -3218,6 +3227,16 @@ function wireEvents() {
     $("uo-jur-level").addEventListener("change", populateAdminJurisdictionDropdown);
   }
   $("btn-load-sla-policies").addEventListener("click", loadSlaPolicies);
+
+  const genPassBtn = $("btn-gen-uo-pass");
+  if (genPassBtn) {
+    genPassBtn.addEventListener("click", () => {
+      const suffix = Math.floor(10 + Math.random() * 89);
+      const pw = `CivicPulse@${suffix}Ap!`;
+      if ($("uo-password")) $("uo-password").value = pw;
+      showBanner(`Generated password: ${pw}`);
+    });
+  }
 
   $("create-officer-form").addEventListener("submit", async (e) => {
     e.preventDefault();
