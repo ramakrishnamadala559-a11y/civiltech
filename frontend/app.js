@@ -326,6 +326,20 @@ function switchView(viewName) {
   });
 }
 
+function switchAuthTab(tabName) {
+  const panes = ["signin", "otp", "register"];
+  const activeTab = panes.includes(tabName) ? tabName : "signin";
+  panes.forEach((p) => {
+    const paneEl = $(`auth-pane-${p}`);
+    if (paneEl) paneEl.classList.toggle("hidden", p !== activeTab);
+  });
+  document.querySelectorAll(".auth-tab-btn").forEach((btn) => {
+    const isSel = btn.dataset.authTab === activeTab;
+    btn.classList.toggle("active", isSel);
+    btn.setAttribute("aria-selected", isSel ? "true" : "false");
+  });
+}
+
 function hasPerm(perm) {
   return Boolean(
     state.accessProfile &&
@@ -355,6 +369,7 @@ function updateRoleUI() {
   const canTransferDept =
     user && ["DISTRICT_COLLECTOR", "STATE_ADMIN", "STATE_NODAL_OFFICER", "SUPER_ADMIN"].includes(user.role);
 
+  document.body.classList.toggle("is-authenticated", Boolean(user));
   $("nav-citizen").classList.toggle("hidden", !user);
   $("nav-map").classList.toggle("hidden", !user);
   $("nav-operations").classList.toggle("hidden", !isOfficial);
@@ -2086,6 +2101,28 @@ function wireEvents() {
   $("c-jur-ward").addEventListener("change", () => syncManualJurisdictionCascade("ward"));
   $("btn-clear-jur").addEventListener("click", () => syncManualJurisdictionCascade("reset"));
 
+  document.querySelectorAll(".auth-tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchAuthTab(btn.dataset.authTab));
+  });
+  if ($("hero-btn-register")) {
+    $("hero-btn-register").addEventListener("click", () => {
+      switchAuthTab("register");
+      if ($("r-name")) $("r-name").focus();
+    });
+  }
+  if ($("hero-btn-otp")) {
+    $("hero-btn-otp").addEventListener("click", () => {
+      switchAuthTab("otp");
+      if ($("auth-otp-target")) $("auth-otp-target").focus();
+    });
+  }
+  if ($("hero-btn-track")) {
+    $("hero-btn-track").addEventListener("click", () => {
+      switchView("track");
+      if ($("t-number")) $("t-number").focus();
+    });
+  }
+
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       switchView(btn.dataset.view);
@@ -2894,6 +2931,7 @@ function wireEvents() {
         $("auth-otp-purpose").value = "phone_verify";
         $("auth-otp-target").value = regPhone;
         await sendAuthOtp(false);
+        switchAuthTab("otp");
       }
       showBanner("Account created! Verification OTP sent to your phone — enter OTP below to verify.");
       $("register-form").reset();
@@ -2957,6 +2995,7 @@ function wireEvents() {
     }
     clearSession();
     showBanner("Signed out safely.");
+    switchAuthTab("signin");
     switchView("auth");
   });
 

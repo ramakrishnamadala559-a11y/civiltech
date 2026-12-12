@@ -8,12 +8,23 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-orb ambient-orb-1"></div>
+    <div class="ambient-orb ambient-orb-2"></div>
+    <div class="ambient-orb ambient-orb-3"></div>
+    <div class="ambient-grid"></div>
+  </div>
   <a href="#main-content" class="skip-link">Skip to main content</a>
 
   <header class="site-header" role="banner">
     <div class="container header-inner">
       <div class="brand">
-        <span class="brand-badge" aria-hidden="true">AP</span>
+        <span class="brand-badge" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/>
+            <path d="M8.5 12.5l2.2 2.2 4.8-5"/>
+          </svg>
+        </span>
         <div>
           <h1 class="brand-title" data-i18n="appTitle">CivicPulse AI</h1>
           <p class="brand-subtitle" data-i18n="appSubtitle">Andhra Pradesh Citizen Grievance Redressal Portal</p>
@@ -778,78 +789,154 @@
 
     <!-- VIEW 6: AUTH & ACCOUNT SECURITY -->
     <section id="view-auth" class="view-section" aria-labelledby="heading-auth">
-      <div class="grid-2">
-        <article class="card">
-          <h2 id="heading-auth" data-i18n="authHeading">Sign In</h2>
-          <form id="login-form" class="stack-form">
-            <label for="l-role">Login Role (Optional Role Check / Quick Fill)
-              <select id="l-role">
-                <option value="">-- Any Role (Auto-detect) --</option>
-                <option value="CITIZEN">Citizen (Submit &amp; Track)</option>
-                <option value="GOVERNMENT_OFFICIAL">Government Official (Assigned Complaints)</option>
-                <option value="SECRETARIAT_OFFICER">Secretariat Officer (Ward / Village)</option>
-                <option value="DEPARTMENT_OFFICER">Department Officer (Mandal / ULB)</option>
-                <option value="DEPARTMENT_HEAD">Department Head (District)</option>
-                <option value="DISTRICT_COLLECTOR">District Collector</option>
-                <option value="STATE_ADMIN">State Admin (Statewide Monitoring)</option>
-                <option value="STATE_NODAL_OFFICER">State Nodal Officer</option>
-                <option value="AUDITOR">Auditor</option>
-                <option value="SUPER_ADMIN">Super Admin (Full Platform)</option>
-              </select>
-            </label>
-            <label for="l-email">Email *
-              <input id="l-email" type="email" required autocomplete="username" />
-            </label>
-            <label for="l-password">Password *
-              <input id="l-password" type="password" required autocomplete="current-password" />
-            </label>
-            <label for="l-totp">TOTP MFA Code (if enabled)
-              <input id="l-totp" type="text" maxlength="12" placeholder="6-digit code or backup code" />
-            </label>
-            <button type="submit" class="btn btn-primary">Sign In</button>
-          </form>
+      <div class="auth-hero-layout">
+        <div id="auth-landing-hero" class="hero-showcase">
+          <div class="hero-eyebrow">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span>Andhra Pradesh Digital Redressal Grid &bull; Live</span>
+          </div>
+          <h2 class="hero-title">
+            Transparent Civic Resolution,
+            <span class="hero-gradient-text">Powered by AI &amp; GIS.</span>
+          </h2>
+          <p class="hero-lead">
+            Submit grievances with live geo-routing across 26 districts, municipalities, and Gram Panchayats.
+            Sign in with your Citizen, Officer, or Administrator account—or verify instantly via OTP—to open your workspace.
+          </p>
+          <div class="hero-cta-row">
+            <button type="button" id="hero-btn-register" class="btn btn-primary">New Citizen Sign Up</button>
+            <button type="button" id="hero-btn-otp" class="btn btn-secondary">OTP Quick Login</button>
+            <button type="button" id="hero-btn-track" class="btn btn-secondary">Track Existing Ticket</button>
+          </div>
+          <div class="feature-pill-grid">
+            <div class="feature-pill-card">
+              <div class="feature-pill-icon" aria-hidden="true">GIS</div>
+              <h3>26-District Smart Routing</h3>
+              <p>Automatic boundary detection down to Municipal Corporation, Mandal, and Ward Secretariat.</p>
+            </div>
+            <div class="feature-pill-card">
+              <div class="feature-pill-icon" aria-hidden="true">AI</div>
+              <h3>Bilingual AI Triage</h3>
+              <p>English &amp; Telugu classification, duplicate detection, and department assignment in seconds.</p>
+            </div>
+            <div class="feature-pill-card">
+              <div class="feature-pill-icon" aria-hidden="true">SLA</div>
+              <h3>Tamper-Evident Audit</h3>
+              <p>Real-time SLA escalation timers, PDF receipts, and hash-chained accountability logs.</p>
+            </div>
+          </div>
+          <div class="hero-trust-footer">
+            <span>WCAG 2.1 AA Accessible</span>
+            <span>Role-Scoped Govt Hierarchy</span>
+            <span>End-to-End Encrypted Tokens</span>
+          </div>
+        </div>
 
-          <div id="dev-role-creds-box" class="triage-box top-gap hidden">
-            <h3>Quick Role Login (Local Dev Accounts)</h3>
-            <p class="small muted">Select a role above or click any role below to populate its demo login credentials.</p>
-            <div id="dev-role-buttons" class="inline-actions top-gap"></div>
+        <article class="card auth-portal-card">
+          <div class="auth-portal-header">
+            <h2 id="heading-auth" data-i18n="authHeading">Portal Access &amp; Security</h2>
+            <p>Choose your sign-in method or create a new citizen account to continue.</p>
           </div>
 
-          <div id="auth-otp-box" class="triage-box top-gap">
-            <h3 data-i18n="authOtpHeading">OTP Send &amp; Verify (Mobile / Email)</h3>
-            <form id="auth-otp-send-form" class="stack-form top-gap">
-              <label for="auth-otp-purpose">OTP Purpose
-                <select id="auth-otp-purpose">
-                  <option value="login">Sign In with OTP</option>
-                  <option value="phone_verify">Verify Mobile Number</option>
-                  <option value="email_verify">Verify Email Address</option>
+          <div class="auth-tabs" role="tablist" aria-label="Authentication methods">
+            <button type="button" class="auth-tab-btn active" data-auth-tab="signin" role="tab" aria-selected="true">Sign In</button>
+            <button type="button" class="auth-tab-btn" data-auth-tab="otp" role="tab" aria-selected="false">OTP Login / Verify</button>
+            <button type="button" class="auth-tab-btn" data-auth-tab="register" role="tab" aria-selected="false">Create Account</button>
+          </div>
+
+          <div id="auth-pane-signin">
+            <form id="login-form" class="stack-form">
+              <label for="l-role">Login Role (Optional Role Check / Quick Fill)
+                <select id="l-role">
+                  <option value="">-- Any Role (Auto-detect) --</option>
+                  <option value="CITIZEN">Citizen (Submit &amp; Track)</option>
+                  <option value="GOVERNMENT_OFFICIAL">Government Official (Assigned Complaints)</option>
+                  <option value="SECRETARIAT_OFFICER">Secretariat Officer (Ward / Village)</option>
+                  <option value="DEPARTMENT_OFFICER">Department Officer (Mandal / ULB)</option>
+                  <option value="DEPARTMENT_HEAD">Department Head (District)</option>
+                  <option value="DISTRICT_COLLECTOR">District Collector</option>
+                  <option value="STATE_ADMIN">State Admin (Statewide Monitoring)</option>
+                  <option value="STATE_NODAL_OFFICER">State Nodal Officer</option>
+                  <option value="AUDITOR">Auditor</option>
+                  <option value="SUPER_ADMIN">Super Admin (Full Platform)</option>
                 </select>
               </label>
-              <label for="auth-otp-target">Mobile Number or Email *
-                <input id="auth-otp-target" type="text" required minlength="5" placeholder="+919848010001 or user@example.com" />
+              <label for="l-email">Email *
+                <input id="l-email" type="email" required autocomplete="username" placeholder="name@ap.gov.in or citizen@example.com" />
               </label>
-              <div class="inline-actions">
-                <button type="submit" class="btn btn-secondary btn-sm" data-i18n="btnSendOtp">Send OTP</button>
-                <button type="button" id="btn-auth-otp-resend" class="btn btn-secondary btn-sm" disabled data-i18n="btnResendOtp">Resend OTP</button>
-              </div>
+              <label for="l-password">Password *
+                <input id="l-password" type="password" required autocomplete="current-password" placeholder="Enter your password" />
+              </label>
+              <label for="l-totp">TOTP MFA Code (if enabled)
+                <input id="l-totp" type="text" maxlength="12" placeholder="6-digit code or backup code" />
+              </label>
+              <button type="submit" class="btn btn-primary">Sign In to Workspace</button>
             </form>
-            <div id="auth-otp-status-box" class="triage-box hidden top-gap" aria-live="polite"></div>
-            <p id="auth-otp-error-msg" class="muted small hidden top-gap" role="alert"></p>
-            <form id="auth-otp-verify-form" class="stack-form top-gap">
-              <label for="auth-otp-code">Enter 6-Digit OTP *
-                <input id="auth-otp-code" type="text" maxlength="6" pattern="[0-9]{6}" required placeholder="123456" />
+
+            <div id="dev-role-creds-box" class="triage-box top-gap hidden">
+              <h3>Quick Role Login (Local Dev Accounts)</h3>
+              <p class="small muted">Select a role above or click any role below to populate its demo login credentials.</p>
+              <div id="dev-role-buttons" class="inline-actions top-gap"></div>
+            </div>
+
+            <form id="mfa-challenge-form" class="stack-form top-gap hidden">
+              <h3>MFA Verification Required</h3>
+              <label for="mfa-challenge-code">Enter 6-Digit Authenticator Code
+                <input id="mfa-challenge-code" type="text" required />
               </label>
-              <button type="submit" class="btn btn-primary btn-sm" data-i18n="btnVerifyOtpOnly">Verify OTP</button>
+              <button type="submit" class="btn btn-primary">Complete Login</button>
             </form>
           </div>
 
-          <form id="mfa-challenge-form" class="stack-form top-gap hidden">
-            <h3>MFA Verification Required</h3>
-            <label for="mfa-challenge-code">Enter 6-Digit Authenticator Code
-              <input id="mfa-challenge-code" type="text" required />
-            </label>
-            <button type="submit" class="btn btn-primary">Complete Login</button>
-          </form>
+          <div id="auth-pane-otp" class="hidden">
+            <div id="auth-otp-box" class="triage-box">
+              <h3 data-i18n="authOtpHeading">OTP Send &amp; Verify (Mobile / Email)</h3>
+              <form id="auth-otp-send-form" class="stack-form top-gap">
+                <label for="auth-otp-purpose">OTP Purpose
+                  <select id="auth-otp-purpose">
+                    <option value="login">Sign In with OTP</option>
+                    <option value="phone_verify">Verify Mobile Number</option>
+                    <option value="email_verify">Verify Email Address</option>
+                  </select>
+                </label>
+                <label for="auth-otp-target">Mobile Number or Email *
+                  <input id="auth-otp-target" type="text" required minlength="5" placeholder="+919848010001 or user@example.com" />
+                </label>
+                <div class="inline-actions">
+                  <button type="submit" class="btn btn-secondary btn-sm" data-i18n="btnSendOtp">Send OTP</button>
+                  <button type="button" id="btn-auth-otp-resend" class="btn btn-secondary btn-sm" disabled data-i18n="btnResendOtp">Resend OTP</button>
+                </div>
+              </form>
+              <div id="auth-otp-status-box" class="triage-box hidden top-gap" aria-live="polite"></div>
+              <p id="auth-otp-error-msg" class="muted small hidden top-gap" role="alert"></p>
+              <form id="auth-otp-verify-form" class="stack-form top-gap">
+                <label for="auth-otp-code">Enter 6-Digit OTP *
+                  <input id="auth-otp-code" type="text" maxlength="6" pattern="[0-9]{6}" required placeholder="123456" />
+                </label>
+                <button type="submit" class="btn btn-primary btn-sm" data-i18n="btnVerifyOtpOnly">Verify OTP</button>
+              </form>
+            </div>
+          </div>
+
+          <div id="auth-pane-register" class="hidden">
+            <h3 data-i18n="registerHeading">Citizen Registration</h3>
+            <p class="small muted">Create a verified citizen account to raise, track, and rate civic grievances.</p>
+            <form id="register-form" class="stack-form top-gap">
+              <label for="r-name">Full Name *
+                <input id="r-name" type="text" required minlength="2" placeholder="e.g., Sita Ramarao" />
+              </label>
+              <label for="r-email">Email *
+                <input id="r-email" type="email" required placeholder="citizen@example.com" />
+              </label>
+              <label for="r-phone">Phone *
+                <input id="r-phone" type="tel" required pattern="^\+?[0-9]{10,15}$" placeholder="+919876543210" />
+              </label>
+              <label for="r-password">Password (min 12 chars, upper/lower/digit/symbol) *
+                <input id="r-password" type="password" required minlength="12" autocomplete="new-password" placeholder="Strong passphrase (12+ chars)" />
+              </label>
+              <button type="submit" class="btn btn-primary">Create Citizen Account</button>
+            </form>
+          </div>
 
           <div id="mfa-enroll-panel" class="top-gap hidden">
             <h3>Two-Factor Authentication (TOTP MFA)</h3>
@@ -880,32 +967,14 @@
             <div id="sessions-list" class="list-stack"></div>
           </div>
         </article>
-
-        <article class="card">
-          <h2 data-i18n="registerHeading">Citizen Registration</h2>
-          <form id="register-form" class="stack-form">
-            <label for="r-name">Full Name *
-              <input id="r-name" type="text" required minlength="2" />
-            </label>
-            <label for="r-email">Email *
-              <input id="r-email" type="email" required />
-            </label>
-            <label for="r-phone">Phone *
-              <input id="r-phone" type="tel" required pattern="^\+?[0-9]{10,15}$" placeholder="+919876543210" />
-            </label>
-            <label for="r-password">Password (min 12 chars, upper/lower/digit/symbol) *
-              <input id="r-password" type="password" required minlength="12" autocomplete="new-password" />
-            </label>
-            <button type="submit" class="btn btn-primary">Create Citizen Account</button>
-          </form>
-        </article>
       </div>
     </section>
   </main>
 
   <footer class="site-footer" role="contentinfo">
-    <div class="container">
-      <p>CivicPulse AI &mdash; Andhra Pradesh Citizen Grievance Redressal Platform &bull; WCAG 2.1 AA Accessible Interface</p>
+    <div class="container footer-inner">
+      <p><strong>CivicPulse AI</strong> &mdash; Andhra Pradesh Citizen Grievance Redressal Platform</p>
+      <p>WCAG 2.1 AA Accessible &bull; GIS-Routed Across 26 Districts &bull; Tamper-Evident Audit</p>
     </div>
   </footer>
 
