@@ -33,6 +33,10 @@ from app.schemas.auth import (
     MFADisableRequest,
     MFAEnrollConfirmRequest,
     MFAEnrollResponse,
+    OTPSendRequest,
+    OTPSendResponse,
+    OTPVerifyRequest,
+    OTPVerifyResponse,
     PasswordResetConfirmRequest,
     PasswordResetRequest,
     RefreshTokenRequest,
@@ -95,6 +99,35 @@ def confirm_verification(
         db, target=payload.target, purpose=payload.purpose, raw_token=payload.token
     )
     return UserOut.model_validate(user)
+
+
+@router.post("/otp/send", response_model=OTPSendResponse)
+@limiter.limit(settings.rate_limit_otp)
+def send_otp(
+    request: Request,
+    payload: OTPSendRequest,
+    db: Session = Depends(get_db),
+) -> OTPSendResponse:
+    return auth_service.send_otp(
+        db,
+        payload=payload,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.post("/otp/verify", response_model=OTPVerifyResponse)
+@limiter.limit(settings.rate_limit_auth)
+def verify_otp(
+    request: Request,
+    payload: OTPVerifyRequest,
+    db: Session = Depends(get_db),
+) -> OTPVerifyResponse:
+    return auth_service.verify_otp_code(
+        db,
+        payload=payload,
+        ip_address=get_client_ip(request),
+        user_agent=request.headers.get("User-Agent"),
+    )
 
 
 @router.post("/login", response_model=TokenResponse)

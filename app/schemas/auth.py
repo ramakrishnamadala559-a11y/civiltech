@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -196,3 +197,41 @@ class AccessProfileOut(BaseModel):
     scoped_jurisdiction_count: int
     mfa_enabled: bool
     mfa_verified_in_session: bool
+
+
+class OTPSendRequest(BaseModel):
+    target: str = Field(..., min_length=5, max_length=255)
+    purpose: Literal["login", "phone_verify", "email_verify", "ticket_verify"] = "login"
+    channel: Literal["sms", "email"] | None = None
+    resend: bool = False
+
+
+class OTPSendResponse(BaseModel):
+    sent: bool = True
+    purpose: str
+    channel: str
+    target_masked: str
+    expires_in_seconds: int
+    expires_at: datetime
+    resend_cooldown_seconds: int = 30
+    max_attempts: int
+    message: str
+    sandbox_otp: str | None = None
+
+
+class OTPVerifyRequest(BaseModel):
+    target: str = Field(..., min_length=5, max_length=255)
+    otp: str = Field(..., min_length=4, max_length=12)
+    purpose: Literal["login", "phone_verify", "email_verify", "ticket_verify"] = "login"
+    expected_role: UserRole | None = None
+    totp_code: str | None = Field(default=None, min_length=6, max_length=12)
+
+
+class OTPVerifyResponse(BaseModel):
+    verified: bool = True
+    purpose: str
+    channel: str
+    target_masked: str
+    message: str
+    user: UserOut | None = None
+    token_response: TokenResponse | None = None

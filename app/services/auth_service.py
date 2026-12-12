@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -27,6 +28,8 @@ from app.core.security import (
     get_totp_provisioning_uri,
     hash_password,
     hash_token_hmac,
+    mask_email,
+    mask_phone,
     verify_password,
     verify_token_hmac,
     verify_totp_code,
@@ -43,6 +46,10 @@ from app.db.models.user import (
 from app.schemas.auth import (
     CitizenRegisterRequest,
     OfficerCreateRequest,
+    OTPSendRequest,
+    OTPSendResponse,
+    OTPVerifyRequest,
+    OTPVerifyResponse,
     TokenResponse,
     UserOut,
 )
@@ -406,68 +413,18 @@ def _verify_user_mfa_code(user: User, code: str) -> bool:
     return False
 
 
-def authenticate_user(
+def _create_login_response(
     db: Session,
     *,
-    email: str,
-    password: str,
+    user: User,
+    now: datetime,
     expected_role: UserRole | None = None,
     totp_code: str | None = None,
     ip_address: str | None = None,
     user_agent: str | None = None,
+    auth_method: str = "password",
 ) -> TokenResponse:
     settings = get_settings()
-    user = db.execute(select(User).where(User.email == email.lower())).scalar_one_or_none()
-    now = utcnow()
-
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password"
-        )
-
-    if not user.is_active:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled")
-
-    locked_until = _ensure_aware(user.locked_until)
-    if locked_until and locked_until > now:
-        raise HTTPException(
-            status_code=status.HTTP_423_LOCKED,
-            detail="Account temporarily locked due to repeated failed login attempts",
-        )
-
-    if not verify_password(password, user.password_hash):
-        user.failed_login_attempts += 1
-        if user.failed_login_attempts >= settings.login_max_failed_attempts:
-            user.locked_until = now + timedelta(minutes=settings.account_lockout_minutes)
-            record_audit_event(
-                db,
-                actor_id=user.id,
-                actor_role=user.role,
-                action="AUTH_ACCOUNT_LOCKED",
-                resource_type="user",
-                resource_id=str(user.id),
-                ip_address=ip_address,
-                user_agent=user_agent,
-            )
-        else:
-            record_audit_event(
-                db,
-                actor_id=user.id,
-                actor_role=user.role,
-                action="AUTH_LOGIN_FAILED",
-                resource_type="user",
-                resource_id=str(user.id),
-                ip_address=ip_address,
-                user_agent=user_agent,
-            )
-        db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password"
-        )
-
-    user.failed_login_attempts = 0
-    user.locked_until = None
-
     if expected_role is not None and user.role != expected_role.value:
         record_audit_event(
             db,
@@ -530,12 +487,394 @@ def authenticate_user(
         action="AUTH_LOGIN_SUCCESS",
         resource_type="session",
         resource_id=str(session.id),
-        details={"mfa_verified": session.mfa_verified},
+        details={"mfa_verified": session.mfa_verified, "auth_method": auth_method},
         ip_address=ip_address,
         user_agent=user_agent,
     )
     db.commit()
     return response
+
+
+def authenticate_user(
+    db: Session,
+    *,
+    email: str,
+    password: str,
+    expected_role: UserRole | None = None,
+    totp_code: str | None = None,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> TokenResponse:
+    settings = get_settings()
+    user = db.execute(select(User).where(User.email == email.lower())).scalar_one_or_none()
+    now = utcnow()
+
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password"
+        )
+
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled")
+
+    locked_until = _ensure_aware(user.locked_until)
+    if locked_until and locked_until > now:
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail="Account temporarily locked due to repeated failed login attempts",
+        )
+
+    if not verify_password(password, user.password_hash):
+        user.failed_login_attempts += 1
+        if user.failed_login_attempts >= settings.login_max_failed_attempts:
+            user.locked_until = now + timedelta(minutes=settings.account_lockout_minutes)
+            record_audit_event(
+                db,
+                actor_id=user.id,
+                actor_role=user.role,
+                action="AUTH_ACCOUNT_LOCKED",
+                resource_type="user",
+                resource_id=str(user.id),
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+        else:
+            record_audit_event(
+                db,
+                actor_id=user.id,
+                actor_role=user.role,
+                action="AUTH_LOGIN_FAILED",
+                resource_type="user",
+                resource_id=str(user.id),
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password"
+        )
+
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    return _create_login_response(
+        db,
+        user=user,
+        now=now,
+        expected_role=expected_role,
+        totp_code=totp_code,
+        ip_address=ip_address,
+        user_agent=user_agent,
+        auth_method="password",
+    )
+
+
+def _normalize_otp_target(target: str, channel: str | None) -> tuple[str, str]:
+    raw = target.strip()
+    if "@" in raw:
+        if channel == "sms":
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="SMS channel requires a valid mobile number",
+            )
+        local, _, domain = raw.partition("@")
+        if not local or "." not in domain:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Enter a valid email address",
+            )
+        return raw.lower(), "email"
+
+    if channel == "email":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Email channel requires a valid email address",
+        )
+    compact = re.sub(r"[\s\-()]+", "", raw)
+    if not re.fullmatch(r"\+?[0-9]{10,15}", compact):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Enter a valid 10-to-15 digit mobile number or email address",
+        )
+    if len(compact) == 10 and not compact.startswith("+"):
+        compact = f"+91{compact}"
+    return compact, "sms"
+
+
+def _find_user_by_otp_target(db: Session, *, target: str, channel: str) -> User | None:
+    if channel == "email":
+        return db.execute(select(User).where(User.email == target.lower())).scalar_one_or_none()
+    digits = target.lstrip("+")
+    candidates = {target, digits, f"+{digits}", f"+91{digits}"}
+    if digits.startswith("91") and len(digits) == 12:
+        candidates.add(digits[2:])
+    return db.execute(select(User).where(User.phone.in_(candidates))).scalar_one_or_none()
+
+
+def send_otp(
+    db: Session,
+    *,
+    payload: OTPSendRequest,
+    ip_address: str | None = None,
+) -> OTPSendResponse:
+    """Send or resend a 6-digit OTP over SMS or Email for sign-in or contact verification."""
+    settings = get_settings()
+    normalized_target, resolved_channel = _normalize_otp_target(payload.target, payload.channel)
+    otp_purpose = f"otp_{payload.purpose}"
+    cooldown_sec = 30
+    expires_in = settings.otp_expire_minutes * 60
+    masked = (
+        mask_email(normalized_target)
+        if resolved_channel == "email"
+        else mask_phone(normalized_target)
+    ) or "******"
+
+    if payload.resend:
+        latest = db.execute(
+            select(VerificationToken)
+            .where(
+                VerificationToken.target == normalized_target,
+                VerificationToken.purpose == otp_purpose,
+                VerificationToken.is_consumed.is_(False),
+            )
+            .order_by(VerificationToken.created_at.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        if latest:
+            elapsed = (utcnow() - _ensure_aware(latest.created_at)).total_seconds()
+            if elapsed < cooldown_sec:
+                wait = max(1, int(cooldown_sec - elapsed))
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"Please wait {wait}s before resending OTP.",
+                )
+
+    user = _find_user_by_otp_target(db, target=normalized_target, channel=resolved_channel)
+    if payload.purpose == "login" and (user is None or not user.is_active):
+        return OTPSendResponse(
+            sent=True,
+            purpose=payload.purpose,
+            channel=resolved_channel,
+            target_masked=masked,
+            expires_in_seconds=expires_in,
+            expires_at=utcnow() + timedelta(seconds=expires_in),
+            resend_cooldown_seconds=cooldown_sec,
+            max_attempts=settings.otp_max_attempts,
+            message="If an active account matches that target, a 6-digit OTP has been sent.",
+            sandbox_otp=None,
+        )
+
+    prior_tokens = (
+        db.execute(
+            select(VerificationToken).where(
+                VerificationToken.target == normalized_target,
+                VerificationToken.purpose == otp_purpose,
+                VerificationToken.is_consumed.is_(False),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for tok in prior_tokens:
+        tok.is_consumed = True
+
+    raw_otp = generate_numeric_otp(6)
+    now = utcnow()
+    expires_at = now + timedelta(seconds=expires_in)
+    record = VerificationToken(
+        user_id=user.id if user else None,
+        purpose=otp_purpose,
+        target=normalized_target,
+        token_hash=hash_token_hmac(raw_otp, context=f"{otp_purpose}:{normalized_target}"),
+        max_attempts=settings.otp_max_attempts,
+        expires_at=expires_at,
+    )
+    db.add(record)
+    db.flush()
+
+    notif_channel = (
+        NotificationChannel.EMAIL if resolved_channel == "email" else NotificationChannel.SMS
+    )
+    dispatch_notification(
+        db,
+        user_id=user.id if user else None,
+        complaint_id=None,
+        channel=notif_channel,
+        subject="CivicPulse AP One-Time Password (OTP)",
+        body=(
+            f"Your CivicPulse AI {payload.purpose.replace('_', ' ')} OTP is {raw_otp}. "
+            f"Valid for {settings.otp_expire_minutes} minutes."
+        ),
+        recipient_address=normalized_target,
+    )
+    record_audit_event(
+        db,
+        actor_id=user.id if user else None,
+        actor_role=user.role if user else "PUBLIC",
+        action="OTP_SENT",
+        resource_type="verification",
+        resource_id=masked,
+        details={"purpose": payload.purpose, "channel": resolved_channel},
+        ip_address=ip_address,
+    )
+    db.commit()
+
+    active_provider = (
+        settings.email_provider if resolved_channel == "email" else settings.sms_provider
+    )
+    sandbox_otp = (
+        raw_otp if (settings.app_env != "production" and active_provider == "sandbox") else None
+    )
+    return OTPSendResponse(
+        sent=True,
+        purpose=payload.purpose,
+        channel=resolved_channel,
+        target_masked=masked,
+        expires_in_seconds=expires_in,
+        expires_at=expires_at,
+        resend_cooldown_seconds=cooldown_sec,
+        max_attempts=settings.otp_max_attempts,
+        message=f"A 6-digit OTP has been sent to {masked}.",
+        sandbox_otp=sandbox_otp,
+    )
+
+
+def verify_otp_code(
+    db: Session,
+    *,
+    payload: OTPVerifyRequest,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> OTPVerifyResponse:
+    """Verify a 6-digit OTP and optionally complete user sign-in."""
+    normalized_target, resolved_channel = _normalize_otp_target(payload.target, None)
+    otp_purpose = f"otp_{payload.purpose}"
+    masked = (
+        mask_email(normalized_target)
+        if resolved_channel == "email"
+        else mask_phone(normalized_target)
+    ) or "******"
+
+    record = db.execute(
+        select(VerificationToken)
+        .where(
+            VerificationToken.target == normalized_target,
+            VerificationToken.purpose == otp_purpose,
+            VerificationToken.is_consumed.is_(False),
+        )
+        .order_by(VerificationToken.created_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired OTP"
+        )
+    now = utcnow()
+    if _ensure_aware(record.expires_at) < now:
+        record.is_consumed = True
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="OTP has expired")
+    if record.attempts >= record.max_attempts:
+        record.is_consumed = True
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Maximum OTP verification attempts exceeded",
+        )
+
+    if not verify_token_hmac(
+        payload.otp.strip(), record.token_hash, context=f"{otp_purpose}:{normalized_target}"
+    ):
+        record.attempts += 1
+        if record.attempts >= record.max_attempts:
+            record.is_consumed = True
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Maximum OTP verification attempts exceeded. Please request a new OTP.",
+            )
+        remaining = record.max_attempts - record.attempts
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid OTP ({remaining} attempt(s) remaining)",
+        )
+
+    record.is_consumed = True
+    record.consumed_at = now
+
+    user = db.get(User, record.user_id) if record.user_id else None
+    if user is None:
+        user = _find_user_by_otp_target(db, target=normalized_target, channel=resolved_channel)
+
+    if user is not None:
+        if resolved_channel == "email":
+            user.is_email_verified = True
+        else:
+            user.is_phone_verified = True
+
+    if payload.purpose == "login":
+        if user is None:
+            db.commit()
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
+        if not user.is_active:
+            db.commit()
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled")
+        locked_until = _ensure_aware(user.locked_until)
+        if locked_until and locked_until > now:
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_423_LOCKED,
+                detail="Account temporarily locked due to repeated failed login attempts",
+            )
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        token_response = _create_login_response(
+            db,
+            user=user,
+            now=now,
+            expected_role=payload.expected_role,
+            totp_code=payload.totp_code,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            auth_method="otp",
+        )
+        return OTPVerifyResponse(
+            verified=True,
+            purpose=payload.purpose,
+            channel=resolved_channel,
+            target_masked=masked,
+            message=(
+                "MFA verification required to finish login."
+                if token_response.mfa_required
+                else f"OTP verified and signed in as {user.full_name}."
+            ),
+            user=UserOut.model_validate(user),
+            token_response=token_response,
+        )
+
+    record_audit_event(
+        db,
+        actor_id=user.id if user else None,
+        actor_role=user.role if user else "PUBLIC",
+        action="OTP_VERIFIED",
+        resource_type="verification",
+        resource_id=masked,
+        details={"purpose": payload.purpose, "channel": resolved_channel},
+        ip_address=ip_address,
+    )
+    db.commit()
+    if user is not None:
+        db.refresh(user)
+    return OTPVerifyResponse(
+        verified=True,
+        purpose=payload.purpose,
+        channel=resolved_channel,
+        target_masked=masked,
+        message=f"OTP verified successfully for {masked}.",
+        user=UserOut.model_validate(user) if user else None,
+        token_response=None,
+    )
 
 
 def complete_mfa_challenge(

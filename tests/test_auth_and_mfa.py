@@ -195,3 +195,110 @@ def test_password_reset_revokes_active_sessions(client: TestClient, db_session: 
         json={"email": "resetme@example.com", "password": "NewStrongPass@2026!"},
     )
     assert login_new.status_code == 200
+
+
+def test_auth_otp_send_resend_cooldown_attempts_and_verify_login(
+    client: TestClient, db_session: Session
+) -> None:
+    user = create_user(
+        db_session,
+        email="otp.citizen@ap.gov.in",
+        role=UserRole.CITIZEN,
+        phone="+919876500112",
+    )
+    user.is_phone_verified = False
+    db_session.commit()
+    assert user.is_phone_verified is False
+
+    # 1. Send phone_verify OTP & enforce 30s resend cooldown
+    sent = client.post(
+        "/api/v1/auth/otp/send",
+        json={"target": "9876500112", "purpose": "phone_verify"},
+    )
+    assert sent.status_code == 200
+    sdata = sent.json()
+    assert sdata["sent"] is True
+    assert sdata["channel"] == "sms"
+    assert sdata["sandbox_otp"] and len(sdata["sandbox_otp"]) == 6
+
+    resend_early = client.post(
+        "/api/v1/auth/otp/send",
+        json={"target": "+919876500112", "purpose": "phone_verify", "resend": True},
+    )
+    assert resend_early.status_code == 429
+
+    # Wrong OTP increments attempts; correct OTP marks phone verified
+    bad_v = client.post(
+        "/api/v1/auth/otp/verify",
+        json={"target": "9876500112", "otp": "000000", "purpose": "phone_verify"},
+    )
+    assert bad_v.status_code == 400
+    assert "attempt" in bad_v.json()["detail"].lower()
+
+    ok_v = client.post(
+        "/api/v1/auth/otp/verify",
+        json={"target": "+919876500112", "otp": sdata["sandbox_otp"], "purpose": "phone_verify"},
+    )
+    assert ok_v.status_code == 200
+    assert ok_v.json()["verified"] is True
+    assert ok_v.json()["user"]["is_phone_verified"] is True
+
+    # 2. Passwordless OTP login with max-attempt exhaustion + fresh OTP
+    login_send = client.post(
+        "/api/v1/auth/otp/send",
+        json={"target": "9876500112", "purpose": "login"},
+    )
+    assert login_send.status_code == 200
+    otp1 = login_send.json()["sandbox_otp"]
+    assert otp1
+
+    for idx in range(4):
+        bad = client.post(
+            "/api/v1/auth/otp/verify",
+            json={"target": "9876500112", "otp": "999999", "purpose": "login"},
+        )
+        assert bad.status_code == 400, f"expected 400 on attempt {idx + 1}"
+    exhausted = client.post(
+        "/api/v1/auth/otp/verify",
+        json={"target": "9876500112", "otp": "999999", "purpose": "login"},
+    )
+    assert exhausted.status_code == 429
+
+    # Request a fresh OTP after exhaustion and sign in cleanly
+    fresh = client.post(
+        "/api/v1/auth/otp/send",
+        json={"target": "+919876500112", "purpose": "login"},
+    )
+    assert fresh.status_code == 200
+    otp2 = fresh.json()["sandbox_otp"]
+    assert otp2
+
+    login_verify = client.post(
+        "/api/v1/auth/otp/verify",
+        json={"target": "9876500112", "otp": otp2, "purpose": "login"},
+    )
+    assert login_verify.status_code == 200
+    lv_data = login_verify.json()
+    assert lv_data["verified"] is True
+    access_token = lv_data["token_response"]["access_token"]
+    assert access_token
+    me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {access_token}"})
+    assert me.status_code == 200
+    assert me.json()["email"] == "otp.citizen@ap.gov.in"
+
+    # 3. Unknown account login OTP stays neutral & never exposes sandbox_otp
+    ghost = client.post(
+        "/api/v1/auth/otp/send",
+        json={"target": "unknown.person@example.com", "purpose": "login"},
+    )
+    assert ghost.status_code == 200
+    assert ghost.json()["sandbox_otp"] is None
+
+    # 4. Frontend OTP send & verify UI hooks present
+    html = client.get("/").text
+    assert "auth-otp-send-form" in html
+    assert "auth-otp-verify-form" in html
+    assert "btn-citizen-send-otp" in html
+    js = client.get("/static/app.js").text
+    assert "/auth/otp/send" in js
+    assert "/auth/otp/verify" in js

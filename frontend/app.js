@@ -35,8 +35,12 @@ const I18N = {
     btnReopen: "Reopen Complaint",
     trackOtpHeading: "Track via Verified OTP",
     btnRequestOtp: "Request Tracking OTP",
+    btnSendOtp: "Send OTP",
+    btnSendPhoneOtp: "Send Phone OTP",
     btnResendOtp: "Resend OTP",
     btnVerifyOtp: "Verify OTP & View Status",
+    btnVerifyOtpOnly: "Verify OTP",
+    authOtpHeading: "OTP Send & Verify (Mobile / Email)",
     trackClaimHeading: "Track via Secure Claim Token",
     opsHeading: "Officer & Department Queue",
     analyticsHeading: "Performance Monitoring & SLA Analytics",
@@ -75,8 +79,12 @@ const I18N = {
     btnReopen: "ఫిర్యాదును రీఓపెన్ చేయండి",
     trackOtpHeading: "OTP ద్వారా ఫిర్యాదు స్థితి తెలుసుకోండి",
     btnRequestOtp: "ట్రాకింగ్ OTP అభ్యర్థించండి",
+    btnSendOtp: "OTP పంపండి",
+    btnSendPhoneOtp: "ఫోన్ OTP పంపండి",
     btnResendOtp: "OTP మళ్లీ పంపండి",
     btnVerifyOtp: "OTP ధృవీకరించి స్థితి చూడండి",
+    btnVerifyOtpOnly: "OTP ధృవీకరించండి",
+    authOtpHeading: "OTP పంపడం & ధృవీకరణ (మొబైల్ / ఇమెయిల్)",
     trackClaimHeading: "క్లెయిమ్ టోకెన్ ద్వారా ట్రాక్ చేయండి",
     opsHeading: "అధికారి & శాఖ ఫిర్యాదుల క్యూ",
     analyticsHeading: "పనితీరు & SLA విశ్లేషణ",
@@ -101,6 +109,8 @@ const state = {
   pickedMapCoords: null,
   currentLang: "en",
   otpIntervalId: null,
+  authOtpIntervalId: null,
+  citizenOtpIntervalId: null,
   assignableStaff: [],
   devRoleCreds: [],
 };
@@ -2470,25 +2480,24 @@ function wireEvents() {
     }
   });
 
-  const showOtpError = (msg) => {
-    const errEl = $("otp-error-msg");
-    if (!errEl) return;
+  const setAlertText = (el, msg) => {
+    if (!el) return;
     if (!msg) {
-      errEl.classList.add("hidden");
-      errEl.textContent = "";
+      el.classList.add("hidden");
+      el.textContent = "";
     } else {
-      errEl.classList.remove("hidden");
-      errEl.textContent = msg;
+      el.classList.remove("hidden");
+      el.textContent = msg;
     }
   };
 
-  const renderOtpStatus = (meta) => {
-    if (state.otpIntervalId) {
-      clearInterval(state.otpIntervalId);
-      state.otpIntervalId = null;
+  const showOtpError = (msg) => setAlertText($("otp-error-msg"), msg);
+
+  const startOtpCountdown = (timerKey, statusBox, resendBtn, targetLabel, meta) => {
+    if (state[timerKey]) {
+      clearInterval(state[timerKey]);
+      state[timerKey] = null;
     }
-    const statusBox = $("otp-status-box");
-    const resendBtn = $("btn-resend-tracking-otp");
     if (!statusBox || !resendBtn) return;
     const expiresAtMs = Date.now() + (meta.expires_in_seconds || 600) * 1000;
     const cooldownMs = Date.now() + (meta.resend_cooldown_seconds || 30) * 1000;
@@ -2505,7 +2514,7 @@ function wireEvents() {
           "div",
           "small",
           remExp > 0
-            ? `OTP sent to ${meta.masked_phone} • Expires in ${mins}:${secs} (Max ${meta.max_attempts} attempts)`
+            ? `OTP sent to ${targetLabel} • Expires in ${mins}:${secs} (Max ${meta.max_attempts} attempts)`
             : "OTP has expired. Click Resend OTP to request a fresh code."
         )
       );
@@ -2521,14 +2530,83 @@ function wireEvents() {
         resendBtn.disabled = false;
         resendBtn.textContent = t("btnResendOtp", "Resend OTP");
       }
-      if (remExp <= 0 && remCd <= 0 && state.otpIntervalId) {
-        clearInterval(state.otpIntervalId);
-        state.otpIntervalId = null;
+      if (remExp <= 0 && remCd <= 0 && state[timerKey]) {
+        clearInterval(state[timerKey]);
+        state[timerKey] = null;
       }
     };
     tick();
-    state.otpIntervalId = setInterval(tick, 1000);
+    state[timerKey] = setInterval(tick, 1000);
   };
+
+  const renderOtpStatus = (meta) =>
+    startOtpCountdown(
+      "otpIntervalId",
+      $("otp-status-box"),
+      $("btn-resend-tracking-otp"),
+      meta.masked_phone,
+      meta
+    );
+
+  const sendCitizenPhoneOtp = async (isResend = false) => {
+    const errEl = $("citizen-phone-otp-error");
+    setAlertText(errEl, "");
+    const phone = ($("c-phone")?.value || "").trim();
+    if (!phone || !/^\+?[0-9]{10,15}$/.test(phone.replace(/[\s\-()]+/g, ""))) {
+      setAlertText(errEl, "Enter a valid 10-to-15 digit mobile number first.");
+      $("citizen-phone-otp-box")?.classList.remove("hidden");
+      return;
+    }
+    try {
+      const res = await apiFetch("/auth/otp/send", {
+        method: "POST",
+        body: JSON.stringify({ target: phone, purpose: "ticket_verify", channel: "sms", resend: isResend }),
+      });
+      $("citizen-phone-otp-box")?.classList.remove("hidden");
+      $("citizen-otp-verified-badge")?.classList.add("hidden");
+      startOtpCountdown(
+        "citizenOtpIntervalId",
+        $("citizen-phone-otp-status"),
+        $("btn-citizen-resend-otp"),
+        res.target_masked,
+        res
+      );
+      showBanner(res.message);
+    } catch (err) {
+      $("citizen-phone-otp-box")?.classList.remove("hidden");
+      setAlertText(errEl, err.message);
+      showBanner(err.message, true);
+    }
+  };
+
+  $("btn-citizen-send-otp")?.addEventListener("click", () => sendCitizenPhoneOtp(false));
+  $("btn-citizen-resend-otp")?.addEventListener("click", () => sendCitizenPhoneOtp(true));
+  $("btn-citizen-verify-otp")?.addEventListener("click", async () => {
+    const errEl = $("citizen-phone-otp-error");
+    setAlertText(errEl, "");
+    const phone = ($("c-phone")?.value || "").trim();
+    const otp = ($("c-phone-otp-code")?.value || "").trim();
+    if (!/^[0-9]{6}$/.test(otp)) {
+      setAlertText(errEl, "OTP must be a valid 6-digit numeric code.");
+      return;
+    }
+    try {
+      const res = await apiFetch("/auth/otp/verify", {
+        method: "POST",
+        body: JSON.stringify({ target: phone, otp, purpose: "ticket_verify" }),
+      });
+      $("citizen-otp-verified-badge")?.classList.remove("hidden");
+      $("citizen-phone-otp-box")?.classList.add("hidden");
+      if (state.citizenOtpIntervalId) {
+        clearInterval(state.citizenOtpIntervalId);
+        state.citizenOtpIntervalId = null;
+      }
+      showBanner(res.message);
+    } catch (err) {
+      setAlertText(errEl, err.message);
+      showBanner(err.message, true);
+    }
+  });
 
   const requestOrResendOtp = async (isResend = false) => {
     showOtpError("");
@@ -2608,6 +2686,27 @@ function wireEvents() {
     });
   }
 
+  const completeClientLogin = (res, bannerPrefix = "Welcome back") => {
+    if (res.mfa_required) {
+      state.mfaChallengeToken = res.mfa_challenge_token;
+      $("mfa-challenge-form").classList.remove("hidden");
+      showBanner("MFA verification code required to complete login.");
+      return false;
+    }
+    saveSession(res);
+    showBanner(`${bannerPrefix}, ${res.user.full_name} (${res.user.role})`);
+    const targetView = landingViewForRole(res.user.role);
+    switchView(targetView);
+    if (targetView === "operations") loadOpsQueue();
+    if (targetView === "analytics") loadAnalytics();
+    if (targetView === "admin") {
+      loadAccessProfile();
+      loadGovernanceUsers();
+      loadSlaPolicies();
+    }
+    return true;
+  };
+
   $("login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
@@ -2620,24 +2719,79 @@ function wireEvents() {
           totp_code: $("l-totp").value || null,
         }),
       });
-      if (res.mfa_required) {
-        state.mfaChallengeToken = res.mfa_challenge_token;
-        $("mfa-challenge-form").classList.remove("hidden");
-        showBanner("MFA verification code required to complete login.");
-        return;
+      completeClientLogin(res, "Welcome back");
+    } catch (err) {
+      showBanner(err.message, true);
+    }
+  });
+
+  const sendAuthOtp = async (isResend = false) => {
+    setAlertText($("auth-otp-error-msg"), "");
+    const target = ($("auth-otp-target")?.value || "").trim();
+    const purpose = $("auth-otp-purpose")?.value || "login";
+    if (!target || target.length < 5) {
+      setAlertText($("auth-otp-error-msg"), "Enter a valid mobile number or email address.");
+      return;
+    }
+    try {
+      const res = await apiFetch("/auth/otp/send", {
+        method: "POST",
+        body: JSON.stringify({ target, purpose, resend: isResend }),
+      });
+      startOtpCountdown(
+        "authOtpIntervalId",
+        $("auth-otp-status-box"),
+        $("btn-auth-otp-resend"),
+        res.target_masked,
+        res
+      );
+      showBanner(res.message);
+    } catch (err) {
+      setAlertText($("auth-otp-error-msg"), err.message);
+      showBanner(err.message, true);
+    }
+  };
+
+  $("auth-otp-send-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await sendAuthOtp(false);
+  });
+
+  $("btn-auth-otp-resend")?.addEventListener("click", async () => {
+    await sendAuthOtp(true);
+  });
+
+  $("auth-otp-verify-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    setAlertText($("auth-otp-error-msg"), "");
+    const target = ($("auth-otp-target")?.value || "").trim();
+    const purpose = $("auth-otp-purpose")?.value || "login";
+    const otp = ($("auth-otp-code")?.value || "").trim();
+    if (!target || target.length < 5) {
+      setAlertText($("auth-otp-error-msg"), "Enter a valid mobile number or email address.");
+      return;
+    }
+    if (!/^[0-9]{6}$/.test(otp)) {
+      setAlertText($("auth-otp-error-msg"), "OTP must be a valid 6-digit numeric code.");
+      return;
+    }
+    try {
+      const res = await apiFetch("/auth/otp/verify", {
+        method: "POST",
+        body: JSON.stringify({ target, otp, purpose, expected_role: $("l-role")?.value || null }),
+      });
+      if (state.authOtpIntervalId) {
+        clearInterval(state.authOtpIntervalId);
+        state.authOtpIntervalId = null;
       }
-      saveSession(res);
-      showBanner(`Welcome back, ${res.user.full_name} (${res.user.role})`);
-      const targetView = landingViewForRole(res.user.role);
-      switchView(targetView);
-      if (targetView === "operations") loadOpsQueue();
-      if (targetView === "analytics") loadAnalytics();
-      if (targetView === "admin") {
-        loadAccessProfile();
-        loadGovernanceUsers();
-        loadSlaPolicies();
+      $("auth-otp-code").value = "";
+      if (res.token_response) {
+        completeClientLogin(res.token_response, "OTP verified. Welcome");
+      } else {
+        showBanner(res.message);
       }
     } catch (err) {
+      setAlertText($("auth-otp-error-msg"), err.message);
       showBanner(err.message, true);
     }
   });
@@ -2653,9 +2807,7 @@ function wireEvents() {
         }),
       });
       $("mfa-challenge-form").classList.add("hidden");
-      saveSession(res);
-      showBanner(`MFA verified. Welcome, ${res.user.full_name}`);
-      switchView("citizen");
+      completeClientLogin(res, "MFA verified. Welcome");
     } catch (err) {
       showBanner(err.message, true);
     }
@@ -2663,17 +2815,23 @@ function wireEvents() {
 
   $("register-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const regPhone = ($("r-phone").value || "").trim();
     try {
       await apiFetch("/auth/register", {
         method: "POST",
         body: JSON.stringify({
           full_name: $("r-name").value,
           email: $("r-email").value,
-          phone: $("r-phone").value,
+          phone: regPhone,
           password: $("r-password").value,
         }),
       });
-      showBanner("Account created! Please sign in and verify your email/phone.");
+      if ($("auth-otp-target") && $("auth-otp-purpose")) {
+        $("auth-otp-purpose").value = "phone_verify";
+        $("auth-otp-target").value = regPhone;
+        await sendAuthOtp(false);
+      }
+      showBanner("Account created! Verification OTP sent to your phone — enter OTP below to verify.");
       $("register-form").reset();
     } catch (err) {
       showBanner(err.message, true);
