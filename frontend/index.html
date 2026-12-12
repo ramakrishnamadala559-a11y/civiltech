@@ -820,26 +820,32 @@
               <p class="muted small">All Andhra Pradesh State, District, Mandal, Municipality, and Ward areas available for routing.</p>
               <div id="jurisdictions-directory" class="list-stack admin-scroll-list"></div>
             </div>
-            <form id="gis-import-form" class="stack-form hidden">
-              <h2>Import Area Map Boundaries (GeoJSON)</h2>
-              <label for="g-dataset-name">Dataset Name
-                <input id="g-dataset-name" type="text" required placeholder="AP District Boundaries 2026" />
-              </label>
-              <label for="g-source-name">Official Source
-                <input id="g-source-name" type="text" required placeholder="APSRAC / Survey of India" />
-              </label>
-              <label for="g-license-name">License Reference
-                <input id="g-license-name" type="text" required placeholder="Govt AP Open/Licensed Data" />
-              </label>
-              <label for="g-geojson">GeoJSON Map Data
-                <textarea id="g-geojson" rows="4" required placeholder='{"type":"FeatureCollection","features":[...]}'></textarea>
-              </label>
-              <label class="checkbox-row" for="g-auth">
-                <input id="g-auth" type="checkbox" />
-                <span>Mark as official government boundary dataset</span>
-              </label>
-              <button type="submit" class="btn btn-primary btn-sm">Import Map Boundaries</button>
-            </form>
+            <details class="optional-auth-field">
+              <summary class="small muted" style="cursor:pointer;font-weight:600;">Advanced: Import Custom Map Boundaries (GeoJSON)</summary>
+              <form id="gis-import-form" class="stack-form top-gap hidden">
+                <p class="muted small" style="margin-top:0;">Optional: Upload valid GeoJSON polygons if updating official AP borders. All 252 default AP areas are already loaded.</p>
+                <label for="g-dataset-name">Dataset Name
+                  <input id="g-dataset-name" type="text" required placeholder="AP District Boundaries 2026" />
+                </label>
+                <label for="g-source-name">Official Source
+                  <input id="g-source-name" type="text" required placeholder="APSRAC / Survey of India" />
+                </label>
+                <label for="g-license-name">License Reference
+                  <input id="g-license-name" type="text" required placeholder="Govt AP Open/Licensed Data" />
+                </label>
+                <label for="g-geojson">GeoJSON Map Data (valid JSON)
+                  <textarea id="g-geojson" rows="4" required placeholder='{"type":"FeatureCollection","features":[]}'></textarea>
+                </label>
+                <label class="checkbox-row" for="g-auth">
+                  <input id="g-auth" type="checkbox" />
+                  <span>Mark as official government boundary dataset</span>
+                </label>
+                <div class="inline-actions">
+                  <button type="button" id="btn-sample-geojson" class="btn btn-secondary btn-sm">Load Sample GeoJSON</button>
+                  <button type="submit" class="btn btn-primary btn-sm">Import Map Boundaries</button>
+                </div>
+              </form>
+            </details>
           </div>
         </article>
       </div>

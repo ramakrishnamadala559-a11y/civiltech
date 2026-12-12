@@ -3565,6 +3565,47 @@ function wireEvents() {
     }
   });
 
+  if ($("btn-sample-geojson")) {
+    $("btn-sample-geojson").addEventListener("click", () => {
+      if ($("g-dataset-name")) $("g-dataset-name").value = "AP Sample Ward Boundary 2026";
+      if ($("g-source-name")) $("g-source-name").value = "APSRAC / Survey of India";
+      if ($("g-license-name")) $("g-license-name").value = "Govt AP Open/Licensed Data";
+      if ($("g-auth")) $("g-auth").checked = true;
+      if ($("g-geojson")) {
+        $("g-geojson").value = JSON.stringify(
+          {
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                properties: {
+                  code: "AP-VJA-SAMPLE-1",
+                  name: "Vijayawada Sample Ward",
+                  level: "WARD_SECRETARIAT",
+                },
+                geometry: {
+                  type: "Polygon",
+                  coordinates: [
+                    [
+                      [80.62, 16.49],
+                      [80.67, 16.49],
+                      [80.67, 16.53],
+                      [80.62, 16.53],
+                      [80.62, 16.49],
+                    ],
+                  ],
+                },
+              },
+            ],
+          },
+          null,
+          2
+        );
+      }
+      showBanner("Loaded valid sample AP GeoJSON boundary.");
+    });
+  }
+
   $("gis-import-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
