@@ -502,38 +502,24 @@ async function loadAccessProfile() {
 
     const box = $("govt-access-summary");
     clearElement(box);
-    const chainText = (p.jurisdiction_chain || [])
-      .map((j) => `${j.name} [${j.level}]`)
-      .join(" -> ");
     const mfaRow = makeEl(
       "div",
       "list-item small",
-      `MFA Status: ${p.mfa_enabled ? (p.mfa_verified_in_session ? "Enabled & Verified" : "Enabled (Unverified Session)") : "Not Enrolled"}`
+      `Account Security (2FA): ${p.mfa_enabled ? (p.mfa_verified_in_session ? "Enabled & Verified" : "Enabled") : "Not Enrolled"}`
     );
     if (!p.mfa_enabled) {
-      const mfaBtn = makeEl("button", "btn btn-secondary btn-sm", "Enroll MFA");
+      const mfaBtn = makeEl("button", "btn btn-secondary btn-sm", "Enable 2FA");
       mfaBtn.type = "button";
       mfaBtn.style.marginLeft = "0.5rem";
       mfaBtn.addEventListener("click", () => switchView("auth"));
       mfaRow.appendChild(mfaBtn);
     }
     const rows = [
-      `Role & Tier: ${roleDescriptions[p.role] || p.role} (${p.government_level}, Rank ${p.government_tier_rank})`,
-      `Department: ${p.department_name || "All / State Oversight"}`,
-      `Jurisdiction Body: ${p.jurisdiction_name ? `${p.jurisdiction_name} [${p.jurisdiction_level || ""}]` : "Statewide"} | Chain: ${chainText || "All Andhra Pradesh"}`,
-      `Manageable Subordinate Roles: ${(p.manageable_roles || []).join(", ") || "None"}`,
+      `Your Role: ${roleDescriptions[p.role] || p.role}`,
+      `Jurisdiction Scope: ${p.jurisdiction_name ? `${p.jurisdiction_name} [${p.jurisdiction_level || ""}]` : "All Andhra Pradesh (Statewide)"}`,
     ];
     rows.forEach((txt) => box.appendChild(makeEl("div", "list-item small", txt)));
     box.appendChild(mfaRow);
-
-    const permCard = makeEl("div", "list-item small");
-    permCard.appendChild(makeEl("strong", "", `Permissions (${(p.permissions || []).length}):`));
-    const permWrap = makeEl("div", "inline-actions top-gap");
-    (p.permissions || []).forEach((perm) => {
-      permWrap.appendChild(makeEl("span", "badge", perm));
-    });
-    permCard.appendChild(permWrap);
-    box.appendChild(permCard);
   } catch {
     // Non-fatal
   }
@@ -3286,6 +3272,23 @@ function wireEvents() {
   $("btn-load-users").addEventListener("click", loadGovernanceUsers);
   if ($("admin-user-search")) $("admin-user-search").addEventListener("input", renderGovernanceUsers);
   if ($("admin-user-role-filter")) $("admin-user-role-filter").addEventListener("change", renderGovernanceUsers);
+
+  document.querySelectorAll(".admin-tab-btn").forEach((tabBtn) => {
+    tabBtn.addEventListener("click", () => {
+      const target = tabBtn.dataset.adminTab;
+      document.querySelectorAll(".admin-tab-btn").forEach((b) => {
+        const active = b.dataset.adminTab === target;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      document.querySelectorAll(".admin-pane").forEach((pane) => {
+        pane.classList.toggle("hidden", pane.id !== `admin-pane-${target}`);
+      });
+      if (target === "audit" && hasPerm("audit:read") && $("btn-load-audit")) {
+        $("btn-load-audit").click();
+      }
+    });
+  });
   if ($("uo-jur-level")) {
     $("uo-jur-level").addEventListener("change", populateAdminJurisdictionDropdown);
   }

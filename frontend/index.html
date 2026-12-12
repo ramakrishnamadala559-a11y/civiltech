@@ -672,161 +672,195 @@
 
     <!-- VIEW 5: ADMIN, GOVT HIERARCHY, GIS & AUDIT -->
     <section id="view-admin" class="view-section hidden" aria-labelledby="heading-admin">
-      <div class="ambient-hero" style="margin-bottom:1.1rem;padding:1.1rem 1.35rem;">
+      <div class="ambient-hero" style="margin-bottom:1rem;padding:1.1rem 1.35rem;">
         <div>
           <span class="hero-pill">Platform Administration</span>
           <h2 class="hero-title" style="margin:0.25rem 0 0.2rem;">Super Admin Control Center</h2>
-          <p class="hero-subtitle" style="margin:0;">Assign jurisdiction access, add officials, manage SLA deadlines, and verify audit logs.</p>
+          <p class="hero-subtitle" style="margin:0;">Choose a task below: manage officers &amp; jurisdiction access, set response deadlines, browse AP areas, or check activity logs.</p>
         </div>
       </div>
 
-      <div class="grid-2">
-        <article id="govt-access-card" class="card">
-          <h2>My Access &amp; Jurisdiction Scope</h2>
-          <p class="muted small">Your current role, administrative tier, and MFA security status.</p>
-          <div id="govt-access-summary" class="list-stack"></div>
-        </article>
+      <div class="admin-task-tabs" role="tablist" aria-label="Super Admin sections">
+        <button type="button" class="admin-tab-btn active" data-admin-tab="officers" role="tab" aria-selected="true">1. Manage Officers &amp; Access</button>
+        <button type="button" class="admin-tab-btn" data-admin-tab="sla" role="tab" aria-selected="false">2. Response Deadlines (SLA)</button>
+        <button type="button" class="admin-tab-btn" data-admin-tab="gis" role="tab" aria-selected="false">3. AP Jurisdictions &amp; Map</button>
+        <button type="button" class="admin-tab-btn" data-admin-tab="audit" role="tab" aria-selected="false">4. Activity &amp; Audit Log</button>
+      </div>
 
-        <article id="govt-users-card" class="card">
-          <div class="card-header-row">
-            <h2>Officers &amp; Jurisdiction Access</h2>
-            <button type="button" id="btn-load-users" class="btn btn-secondary btn-sm">Refresh Officers</button>
-          </div>
-          <div class="grid-2-compact" style="margin-bottom:0.65rem;">
-            <input id="admin-user-search" type="search" placeholder="Search name or email..." aria-label="Search officers" />
-            <select id="admin-user-role-filter" aria-label="Filter officers by role">
-              <option value="">All Roles</option>
-              <option value="GOVERNMENT_OFFICIAL">Government Official</option>
-              <option value="DEPARTMENT_HEAD">Department Head</option>
-              <option value="DISTRICT_COLLECTOR">District Collector</option>
-              <option value="STATE_ADMIN">State Admin</option>
-              <option value="SUPER_ADMIN">Super Admin</option>
-              <option value="CITIZEN">Citizen</option>
-            </select>
-          </div>
-          <div id="govt-users-list" class="list-stack admin-scroll-list"></div>
-          <form id="create-officer-form" class="stack-form top-gap hidden">
-            <h3>Add New Official &amp; Assign Jurisdiction</h3>
-            <div class="grid-2-compact">
-              <label for="uo-name">Full Name *
-                <input id="uo-name" type="text" required minlength="2" placeholder="Officer full name" />
-              </label>
-              <label for="uo-email">Official Email *
-                <input id="uo-email" type="email" required placeholder="officer@ap.gov.in" />
-              </label>
+      <!-- ADMIN TAB 1: OFFICERS & ACCESS -->
+      <div id="admin-pane-officers" class="admin-pane">
+        <div class="grid-2">
+          <article id="govt-users-card" class="card">
+            <div class="card-header-row">
+              <h2>Existing Officers &amp; Access</h2>
+              <button type="button" id="btn-load-users" class="btn btn-secondary btn-sm">Refresh</button>
             </div>
-            <div class="grid-2-compact">
-              <label for="uo-phone">Phone (optional)
-                <input id="uo-phone" type="tel" pattern="^\+?[0-9]{10,15}$" placeholder="+919800001111" />
-              </label>
-              <label for="uo-role">Role *
-                <select id="uo-role" required></select>
-              </label>
+            <p class="muted small">Change any officer's role or assigned district/ward below and click <strong>Assign Access</strong>.</p>
+            <div class="grid-2-compact" style="margin-bottom:0.65rem;">
+              <input id="admin-user-search" type="search" placeholder="Search name or email..." aria-label="Search officers" />
+              <select id="admin-user-role-filter" aria-label="Filter officers by role">
+                <option value="">All Roles</option>
+                <option value="GOVERNMENT_OFFICIAL">Government Official</option>
+                <option value="DEPARTMENT_HEAD">Department Head</option>
+                <option value="DISTRICT_COLLECTOR">District Collector</option>
+                <option value="STATE_ADMIN">State Admin</option>
+                <option value="SUPER_ADMIN">Super Admin</option>
+                <option value="CITIZEN">Citizen</option>
+              </select>
             </div>
-            <div class="grid-2-compact">
-              <label for="uo-dept">Department (optional)
-                <select id="uo-dept"></select>
+            <div id="govt-users-list" class="list-stack admin-scroll-list"></div>
+          </article>
+
+          <div class="stack-form">
+            <article class="card">
+              <form id="create-officer-form" class="stack-form hidden">
+                <h2>Add New Official &amp; Assign Jurisdiction</h2>
+                <p class="muted small" style="margin-top:-0.25rem;">Create an officer account and assign their department and AP area.</p>
+                <div class="grid-2-compact">
+                  <label for="uo-name">Full Name *
+                    <input id="uo-name" type="text" required minlength="2" placeholder="Officer full name" />
+                  </label>
+                  <label for="uo-email">Official Email *
+                    <input id="uo-email" type="email" required placeholder="officer@ap.gov.in" />
+                  </label>
+                </div>
+                <div class="grid-2-compact">
+                  <label for="uo-phone">Phone (optional)
+                    <input id="uo-phone" type="tel" pattern="^\+?[0-9]{10,15}$" placeholder="+919800001111" />
+                  </label>
+                  <label for="uo-role">Role *
+                    <select id="uo-role" required></select>
+                  </label>
+                </div>
+                <div class="grid-2-compact">
+                  <label for="uo-dept">Department (optional)
+                    <select id="uo-dept"></select>
+                  </label>
+                  <label for="uo-jur-level">Area Type
+                    <select id="uo-jur-level">
+                      <option value="ALL">All Jurisdictions</option>
+                      <option value="STATE">State Level</option>
+                      <option value="DISTRICT">District</option>
+                      <option value="MUNICIPAL_CORPORATION">Municipal Corporation</option>
+                      <option value="MUNICIPALITY">Municipality</option>
+                      <option value="MANDAL">Mandal</option>
+                      <option value="GRAM_PANCHAYAT">Gram Panchayat</option>
+                      <option value="WARD_SECRETARIAT">Ward Secretariat</option>
+                    </select>
+                  </label>
+                </div>
+                <label for="uo-jur">Assigned Jurisdiction
+                  <select id="uo-jur"></select>
+                </label>
+                <div class="grid-2-compact">
+                  <label for="uo-password">Initial Password (min 12 chars) *
+                    <input id="uo-password" type="password" required minlength="12" placeholder="Min 12 chars (Aa1@)" />
+                  </label>
+                  <div style="display:flex;align-items:flex-end;">
+                    <button type="button" id="btn-gen-uo-pass" class="btn btn-secondary btn-sm">Generate Strong Password</button>
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Add Official Account</button>
+              </form>
+            </article>
+
+            <article id="govt-access-card" class="card">
+              <h3>Your Admin Account Summary</h3>
+              <div id="govt-access-summary" class="list-stack"></div>
+            </article>
+          </div>
+        </div>
+      </div>
+
+      <!-- ADMIN TAB 2: RESPONSE DEADLINES (SLA) -->
+      <div id="admin-pane-sla" class="admin-pane hidden">
+        <article id="sla-policies-card" class="card">
+          <div class="grid-2">
+            <div>
+              <div class="card-header-row">
+                <h2>Response &amp; Resolution Deadlines (SLA)</h2>
+                <button type="button" id="btn-load-sla-policies" class="btn btn-secondary btn-sm">Refresh</button>
+              </div>
+              <p class="muted small">If an officer misses these hours, the complaint automatically escalates to senior officials.</p>
+              <div id="sla-policies-list" class="list-stack admin-scroll-list"></div>
+            </div>
+            <form id="create-sla-form" class="stack-form hidden">
+              <h3>Add New Deadline Rule</h3>
+              <label for="sla-name">Rule Name *
+                <input id="sla-name" type="text" required minlength="3" placeholder="District Water Critical SLA" />
               </label>
-              <label for="uo-jur-level">Area Type
-                <select id="uo-jur-level">
-                  <option value="ALL">All Jurisdictions</option>
-                  <option value="STATE">State Level</option>
-                  <option value="DISTRICT">District</option>
-                  <option value="MUNICIPAL_CORPORATION">Municipal Corporation</option>
-                  <option value="MUNICIPALITY">Municipality</option>
-                  <option value="MANDAL">Mandal</option>
-                  <option value="GRAM_PANCHAYAT">Gram Panchayat</option>
-                  <option value="WARD_SECRETARIAT">Ward Secretariat</option>
+              <label for="sla-priority">Complaint Priority *
+                <select id="sla-priority" required>
+                  <option value="CRITICAL">CRITICAL</option>
+                  <option value="HIGH">HIGH</option>
+                  <option value="MEDIUM">MEDIUM</option>
+                  <option value="LOW">LOW</option>
                 </select>
               </label>
-            </div>
-            <label for="uo-jur">Assigned Jurisdiction
-              <select id="uo-jur"></select>
-            </label>
-            <div class="grid-2-compact">
-              <label for="uo-password">Initial Password (min 12 chars) *
-                <input id="uo-password" type="password" required minlength="12" placeholder="Min 12 chars (Aa1@)" />
-              </label>
-              <div style="display:flex;align-items:flex-end;">
-                <button type="button" id="btn-gen-uo-pass" class="btn btn-secondary btn-sm">Generate Strong Password</button>
+              <div class="grid-2-compact">
+                <label for="sla-ack-h">First Response (Hours)
+                  <input id="sla-ack-h" type="number" min="1" max="720" value="4" required />
+                </label>
+                <label for="sla-res-h">Final Fix Deadline (Hours)
+                  <input id="sla-res-h" type="number" min="1" max="8760" value="24" required />
+                </label>
               </div>
-            </div>
-            <button type="submit" class="btn btn-primary btn-sm">Add Official Account</button>
-          </form>
+              <button type="submit" class="btn btn-primary btn-sm">Save Deadline Rule</button>
+            </form>
+          </div>
         </article>
       </div>
 
-      <div class="grid-2 top-gap">
-        <article id="sla-policies-card" class="card">
-          <div class="card-header-row">
-            <h2>SLA Policies</h2>
-            <button type="button" id="btn-load-sla-policies" class="btn btn-secondary btn-sm">Refresh Policies</button>
-          </div>
-          <div id="sla-policies-list" class="list-stack admin-scroll-list"></div>
-          <form id="create-sla-form" class="stack-form top-gap hidden">
-            <h3>Create SLA Policy</h3>
-            <label for="sla-name">Policy Name *
-              <input id="sla-name" type="text" required minlength="3" placeholder="District Water Critical SLA" />
-            </label>
-            <label for="sla-priority">Priority *
-              <select id="sla-priority" required>
-                <option value="CRITICAL">CRITICAL</option>
-                <option value="HIGH">HIGH</option>
-                <option value="MEDIUM">MEDIUM</option>
-                <option value="LOW">LOW</option>
-              </select>
-            </label>
-            <div class="grid-2-compact">
-              <label for="sla-ack-h">Ack Hours
-                <input id="sla-ack-h" type="number" min="1" max="720" value="4" required />
-              </label>
-              <label for="sla-res-h">Resolution Hours
-                <input id="sla-res-h" type="number" min="1" max="8760" value="24" required />
-              </label>
+      <!-- ADMIN TAB 3: JURISDICTIONS & MAP -->
+      <div id="admin-pane-gis" class="admin-pane hidden">
+        <article id="admin-gis-card" class="card">
+          <div class="grid-2">
+            <div>
+              <h2>AP Administrative Jurisdictions</h2>
+              <p class="muted small">All Andhra Pradesh State, District, Mandal, Municipality, and Ward areas available for routing.</p>
+              <div id="jurisdictions-directory" class="list-stack admin-scroll-list"></div>
             </div>
-            <button type="submit" class="btn btn-primary btn-sm">Save SLA Policy</button>
-          </form>
+            <form id="gis-import-form" class="stack-form hidden">
+              <h2>Import Area Map Boundaries (GeoJSON)</h2>
+              <label for="g-dataset-name">Dataset Name
+                <input id="g-dataset-name" type="text" required placeholder="AP District Boundaries 2026" />
+              </label>
+              <label for="g-source-name">Official Source
+                <input id="g-source-name" type="text" required placeholder="APSRAC / Survey of India" />
+              </label>
+              <label for="g-license-name">License Reference
+                <input id="g-license-name" type="text" required placeholder="Govt AP Open/Licensed Data" />
+              </label>
+              <label for="g-geojson">GeoJSON Map Data
+                <textarea id="g-geojson" rows="4" required placeholder='{"type":"FeatureCollection","features":[...]}'></textarea>
+              </label>
+              <label class="checkbox-row" for="g-auth">
+                <input id="g-auth" type="checkbox" />
+                <span>Mark as official government boundary dataset</span>
+              </label>
+              <button type="submit" class="btn btn-primary btn-sm">Import Map Boundaries</button>
+            </form>
+          </div>
         </article>
+      </div>
 
+      <!-- ADMIN TAB 4: ACTIVITY & AUDIT LOG -->
+      <div id="admin-pane-audit" class="admin-pane hidden">
         <article id="admin-audit-card" class="card">
-          <h2 id="heading-admin" data-i18n="adminHeading">Immutable Audit Trail &amp; Chain Verification</h2>
-          <div class="inline-actions">
-            <button type="button" id="btn-load-audit" class="btn btn-secondary btn-sm">Load Audit Logs</button>
-            <button type="button" id="btn-verify-audit" class="btn btn-primary btn-sm">Verify Hash Chain</button>
+          <div class="card-header-row">
+            <div>
+              <h2 id="heading-admin" data-i18n="adminHeading">System Activity &amp; Audit Log</h2>
+              <p class="muted small">Every login, assignment, and status change is recorded in a tamper-proof log.</p>
+            </div>
+            <div class="inline-actions">
+              <button type="button" id="btn-load-audit" class="btn btn-secondary btn-sm">Refresh Logs</button>
+              <button type="button" id="btn-verify-audit" class="btn btn-primary btn-sm">Verify Log Integrity</button>
+            </div>
           </div>
           <p id="audit-verify-result" class="muted top-gap" aria-live="polite"></p>
           <div id="audit-logs-list" class="list-stack admin-scroll-list top-gap"></div>
         </article>
       </div>
-
-      <article id="admin-gis-card" class="card top-gap">
-        <div class="grid-2">
-          <div>
-            <h2>AP Administrative Jurisdictions</h2>
-            <div id="jurisdictions-directory" class="list-stack admin-scroll-list"></div>
-          </div>
-          <form id="gis-import-form" class="stack-form hidden">
-            <h2>GIS Boundary Import</h2>
-            <label for="g-dataset-name">Dataset Name
-              <input id="g-dataset-name" type="text" required placeholder="AP District Boundaries 2026" />
-            </label>
-            <label for="g-source-name">Authoritative Source
-              <input id="g-source-name" type="text" required placeholder="APSRAC / Survey of India" />
-            </label>
-            <label for="g-license-name">License Reference
-              <input id="g-license-name" type="text" required placeholder="Govt AP Open/Licensed Data" />
-            </label>
-            <label for="g-geojson">GeoJSON FeatureCollection
-              <textarea id="g-geojson" rows="4" required placeholder='{"type":"FeatureCollection","features":[...]}'></textarea>
-            </label>
-            <label class="checkbox-row" for="g-auth">
-              <input id="g-auth" type="checkbox" />
-              <span>Mark as authoritative licensed government boundary dataset</span>
-            </label>
-            <button type="submit" class="btn btn-primary btn-sm">Import GIS Boundaries</button>
-          </form>
-        </div>
-      </article>
     </section>
 
     <!-- VIEW 6: AUTH & ACCOUNT SECURITY -->
