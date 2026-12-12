@@ -2130,6 +2130,27 @@ function wireEvents() {
     });
   }
 
+  document.querySelectorAll(".website-jump-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetView = btn.dataset.jumpView;
+      const targetAuth = btn.dataset.jumpAuth;
+      if (targetView) {
+        switchView(targetView);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        if (targetView === "track" && $("t-otp-number")) $("t-otp-number").focus();
+        return;
+      }
+      if (targetAuth) {
+        switchView("auth");
+        switchAuthTab(targetAuth);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        if (targetAuth === "signin" && $("l-email")) $("l-email").focus();
+        if (targetAuth === "otp" && $("auth-otp-target")) $("auth-otp-target").focus();
+        if (targetAuth === "register" && $("r-name")) $("r-name").focus();
+      }
+    });
+  });
+
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       switchView(btn.dataset.view);
